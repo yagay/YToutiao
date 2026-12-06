@@ -15,8 +15,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-37' 
+      - name: Install Android platform only
+        run: |
+          test -n "$ANDROID_HOME"
+          command -v sdkmanager
+          sdkmanager 'platforms;android-37'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'

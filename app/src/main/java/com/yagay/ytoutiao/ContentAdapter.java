@@ -4,11 +4,12 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class ContentAdapter {
-    private final Class<?> cell, item, article;
+    private final Class<?> cell, item, article, assemble;
     private final Map<Class<?>, Map<String,Optional<Method>>> methods=new ConcurrentHashMap<>();
     ContentAdapter(ClassLoader l) throws ClassNotFoundException {
         cell=Class.forName("com.bytedance.android.ttdocker.cellref.CellRef",false,l);
         item=Class.forName("com.toutiao.kmp.content.ItemCell",false,l);
+        assemble=Class.forName("com.toutiao.kmp.content.AssembleCell",false,l);
         article=Class.forName("com.bytedance.android.ttdocker.article.Article",false,l);
     }
     Object read(Object o,String name) {
@@ -27,6 +28,7 @@ final class ContentAdapter {
         Object a=null,k=null;
         if(cell.isInstance(o)){a=read(o,"getArticle");k=read(o,"getItemCell");}
         else if(item.isInstance(o)) k=o;
+        else if(assemble.isInstance(o)) k=read(o,"getItemCell");
         else if(article.isInstance(o)){a=o;k=read(o,"getItemCell");}
         else return new Rules.Item(false,false,false,false,false,"","");
         if(k==null && a!=null)k=read(a,"getItemCell");
@@ -34,9 +36,16 @@ final class ContentAdapter {
         Object base=read(k,"getArticleBase");
         String title=str(base,"getTitle");if(title.isEmpty()) title=str(a,"getTitle");
         boolean ad=bool(classification,"isAD");
-        boolean live=bool(a,"isLiveVideo");
+        boolean live=bool(a,"isLiveVideo") || (o!=null && o.getClass().getName().equals("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell"));
         boolean video=bool(a,"isVideoArticle")||bool(classification,"isLongVideo");
         boolean wenda=bool(classification,"isWenda");
-        return new Rules.Item(true,ad,live,video,wenda,title,str(a,"getUserName"));
+        Set<String> types=new HashSet<>();
+        Object series=read(k,"getPSeriesInfo");
+        if(!str(series,"getPSeriesID").isEmpty() && !"0".equals(str(series,"getPSeriesID")))types.add("series");
+        if(o!=null && o.getClass().getName().equals("com.bytedance.article.model.NovelHistoryCell"))types.add("novel");
+        // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
+        if(bool(a,"isUgcVideo") || (read(k,"getShortVideoCustom")!=null && video))types.add("short_video");
+        String author=str(a,"getUserName");
+        return new Rules.Item(true,ad,live,video,wenda,title,author,Set.copyOf(types));
     }
 }
