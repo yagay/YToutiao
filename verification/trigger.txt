@@ -1,1 +1,1 @@
-YCommon 0.2.6 — optional module shortcuts, shared menu inventory and settings dependencies
+YCommon 0.2.6 — shared management, min-API-safe collection and disconnected notification handling

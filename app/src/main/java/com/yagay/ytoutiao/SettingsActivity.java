@@ -163,15 +163,16 @@ public final class SettingsActivity extends Activity {
         }else Toast.makeText(this,"通知权限未授予",Toast.LENGTH_SHORT).show();
     }
     private android.app.PendingIntent shortcut(String name,int request){
-        Intent intent=new Intent(this,SettingsActivity.class).setAction(SHORTCUT+name).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent intent=new Intent(this,SettingsActivity.class).setAction(SHORTCUT+name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return com.yagay.common.CommonModuleNotification.activityIntent(this,intent,request);
     }
     private void refreshNotification(boolean feedback){
         if(!entryPrefs().getBoolean("notification",false))return;
         var settings=shortcut("SETTINGS",NOTICE_ID);
-        boolean connected=prefs!=null&&ToutiaoApp.service!=null;
-        boolean enabled=connected&&prefs.getBoolean("enabled",Rules.defaultFlag("enabled"));
-        String text=connected?(enabled?"模块已启用":"模块已停用"):"等待 LSPosed 连接";
+        String text="等待 LSPosed 连接";
+        try{
+            if(prefs!=null&&ToutiaoApp.service!=null)text=prefs.getBoolean("enabled",Rules.defaultFlag("enabled"))?"模块已启用":"模块已停用";
+        }catch(Exception|LinkageError ignored){}
         var result=com.yagay.common.CommonModuleNotification.post(this,"module_shortcut","YToutiao 快捷入口",NOTICE_ID,
             android.R.drawable.ic_menu_manage,"YToutiao 模块",text,settings,List.of(
                 new com.yagay.common.CommonModuleNotification.Action("设置",settings,android.R.drawable.ic_menu_edit),

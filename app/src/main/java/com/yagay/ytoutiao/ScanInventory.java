@@ -17,7 +17,7 @@ final class ScanInventory {
     private void changed(){revision++;updated=System.currentTimeMillis();}
     private com.yagay.hook.CommonMenuInventory nav(String group){return group.equals("tabs")?tabs:channels;}
     private static List<com.yagay.hook.CommonMenuInventory.Entry> shared(List<Entry> values){
-        return values.stream().map(e->new com.yagay.hook.CommonMenuInventory.Entry(e.id(),e.title(),e.protectedEntry(),e.historical())).toList();
+        return values.stream().map(e->new com.yagay.hook.CommonMenuInventory.Entry(e.id(),e.title(),e.protectedEntry(),e.historical())).collect(java.util.stream.Collectors.toList());
     }
     synchronized void list(String group,List<Entry> incoming,Set<String> hidden){
         if(nav(group).observe(shared(incoming),hidden))changed();
@@ -48,7 +48,7 @@ final class ScanInventory {
     }
     synchronized long revision(){return revision;}
     synchronized long updated(){return updated;}
-    synchronized List<Entry> entries(String group){return nav(group).entries().stream().map(e->new Entry(e.id(),e.title(),e.protectedEntry(),e.historical())).toList();}
+    synchronized List<Entry> entries(String group){return nav(group).entries().stream().map(e->new Entry(e.id(),e.title(),e.protectedEntry(),e.historical())).collect(java.util.stream.Collectors.toList());}
     synchronized List<Model> models(){return List.copyOf(models.values());}
     synchronized Map<String,Long> features(){return Map.copyOf(features);}
     synchronized int dropped(){return dropped;}
