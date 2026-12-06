@@ -104,16 +104,16 @@ public final class ToutiaoHook extends XposedModule {
         if(isolated){route.failed().run();DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();}
         event(route.id()+":error",e.getClass().getSimpleName());
     }
-    private boolean flag(String key){return prefs!=null && prefs.getBoolean(key,false);}
-    private boolean enabled(String key){return flag("enabled")&&flag(key);}
+    private boolean flag(String key){return prefs!=null && prefs.getBoolean(key,Rules.defaultFlag(key));}
+    private boolean enabled(String key){return Rules.effectiveFlag(key,flag("enabled"),flag(key),flag("ads_master"));}
     private String value(String key){return prefs==null?"":prefs.getString(key,"");}
-    private Rules.Config config(){return new Rules.Config(flag("enabled"),flag("feed_ads"),flag("live"),flag("video"),flag("wenda"),flag("keywords_enabled")?value("keywords"):"",flag("authors_enabled")?value("authors"):"",flag("allow_empty"));}
+    private Rules.Config config(){return new Rules.Config(flag("enabled"),flag("feed_ads")&&flag("ads_master"),flag("live"),flag("video"),flag("wenda"),flag("keywords_enabled")?value("keywords"):"",flag("authors_enabled")?value("authors"):"",flag("allow_empty"));}
     private Rules.Snapshot snapshot(){
         Rules.Snapshot current=filterSnapshot;if(current!=null)return current;
         synchronized(this){
             if(filterSnapshot!=null)return filterSnapshot;
             Rules.Config cfg=config();Set<String> kinds=new HashSet<>();
-            for(String k:Rules.CONTENT_TYPES)if(flag(k))kinds.add(k);
+            for(String k:Rules.CONTENT_TYPES)if(flag(k)&&(!Rules.AD_FLAGS.contains(k)||flag("ads_master")))kinds.add(k);
             filterSnapshot=new Rules.Snapshot(cfg,Set.copyOf(kinds),flag("author_ids_enabled")?Rules.lines(value("author_ids")):Set.of(),Rules.folded(cfg.keywords()),Rules.folded(cfg.authors()));
             return filterSnapshot;
         }
@@ -145,9 +145,9 @@ public final class ToutiaoHook extends XposedModule {
             }
             if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
             if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
-            if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
+            if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
-            if(k==null||Set.of("enabled","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
+            if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
                 main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
             }
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}

@@ -1,1 +1,1 @@
-0.13.0 automatic discovery — order fidelity and scoped webpage markers
+0.14.0 common appearance, backup and advertising master

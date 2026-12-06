@@ -35,3 +35,6 @@ Uses YCommon 0.1.31: shared bulk cleanup, editor validation, header and correcte
 
 ## 0.13.0-scan
 Automatic official navigation/channel inventory before filtering; official titles where observed, protected items, visual hide/order editors, private persistent catalog, UID-checked module provider and optional Root fallback. Passive known/unknown model census and native cleanup observations operate independently of enabled cleanup rules. Unknown models are never automatically removed.
+
+## 0.14.0-common-tools
+Xhongguo-style module appearance (system/light/dark/black, density, palette/custom RGB), default-on independent ad cleanup master, allowlisted portable settings backup/restore/reset, host launch and app-info tools. Shared UI editors, palette and SAF BackupTransport are reused. Appearance remains device-local. No new speculative player hooks.

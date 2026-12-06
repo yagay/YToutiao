@@ -4,7 +4,15 @@ import java.util.function.Predicate;
 
 final class Rules {
     static final String GROUP="ytoutiao";
-    static final String[] FLAGS={"enabled","feed_ads","live","video","wenda","keywords_enabled","authors_enabled","allow_empty","article_ads","tabs_enabled","diagnostics","splash_ads","video_ads","series","novel","short_video","drama","red_packet","follow_cards","channels_enabled","read_select","commerce_cards","auto_repair","search_ads","ad_autoplay","search_autoplay","background_play","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","products","author_ids_enabled","read_comment_select","channel_sort","article_related","video_related_ads","video_related_live","default_speed_enabled","video_no_auto_next","search_web_ads","search_web_select","gesture_speed","gesture_half_progress","window_all_pages","system_media","background_avoid_technical_pause"};
+    static final String[] FLAGS={"enabled","feed_ads","live","video","wenda","keywords_enabled","authors_enabled","allow_empty","article_ads","tabs_enabled","diagnostics","splash_ads","video_ads","series","novel","short_video","drama","red_packet","follow_cards","channels_enabled","read_select","commerce_cards","auto_repair","search_ads","ad_autoplay","search_autoplay","background_play","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","products","author_ids_enabled","read_comment_select","channel_sort","article_related","video_related_ads","video_related_live","default_speed_enabled","video_no_auto_next","search_web_ads","search_web_select","gesture_speed","gesture_half_progress","window_all_pages","system_media","background_avoid_technical_pause","ads_master"};
+    // Default-on policy preserves the behaviour of already saved individual ad flags.
+    static boolean defaultFlag(String key){return "ads_master".equals(key);}
+    static final Set<String> AD_FLAGS=Set.of("feed_ads","video_ads","splash_ads","article_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads");
+    static boolean effectiveFlag(String key,boolean master,boolean configured,boolean adsMaster){
+        return master&&configured&&(!AD_FLAGS.contains(key)||adsMaster);
+    }
+    static final Set<String> TEXT_KEYS=Set.of("keywords","authors","author_ids","tabs","channels","channel_order","search_selectors","default_speed");
+    static String defaultText(String key){return "default_speed".equals(key)?"1.0":"";}
     record Item(boolean recognized, boolean ad, boolean live, boolean video, boolean wenda, String title, String author, Set<String> types, String authorId) {
         Item(boolean recognized,boolean ad,boolean live,boolean video,boolean wenda,String title,String author){this(recognized,ad,live,video,wenda,title,author,Set.of(),"");}
     }

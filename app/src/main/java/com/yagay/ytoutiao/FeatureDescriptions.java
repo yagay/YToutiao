@@ -1,6 +1,7 @@
 package com.yagay.ytoutiao;
 final class FeatureDescriptions {
     static String describe(String key){return switch(key){
+        case "ads_master" -> "统一启停广告清理，保留每项广告选择；不影响普通内容过滤及我的页面独立清理。";
         case "enabled" -> "总开关，关闭后不再主动修改宿主行为。";
         case "feed_ads" -> "识别官方信息流广告数据，保留无法识别的条目。";
         case "splash_ads" -> "检测官方开屏容器展示后尝试隐藏；不保证跳过整个开屏流程。";
