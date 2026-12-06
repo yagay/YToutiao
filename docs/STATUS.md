@@ -1,0 +1,7 @@
+# Implementation and verification
+Host: Toutiao 17.6.9. Only com.ss.android.article.news main process.
+Exact DEX signatures rechecked: TTFeedViewModel and CommonFeedViewModel.onArticleListReceived(List,boolean,ResponseEntity):void; CellRef.getArticle/getItemCell; ItemCell.getArticleClassification/getArticleBase; ArticleClassification.isAD; Article.isLiveVideo/isVideoArticle/getTitle/getUserName; ArticleBase.getTitle; TabProviderContainer.updateTabs(List,List,PersonalizeTabLoadedEvent):void; DetailAdLayout.bindDetailAd(IDetailAd,int):void. These are candidate insertion points, not device-verified paths.
+All switches default off. Unknown data kept; whole page protected unless explicitly disabled. No mutation of original feed list; verify pagination and that the host does not rely on original list identity.
+Navigation candidate requires both lists to have identical tag ordering; otherwise it leaves them intact. Tab ID discovery is not implemented. Article visibility candidate is intentionally limited to a single overload and does not cancel ad playback or network requests; restart host to restore.
+Remote settings, per-interceptor exception threshold, exact signature matching, configuration report. No dynamic DexKit resolver, persistent mapping cache, common hook runtime migration, splash control, short drama/shop filters, playback or full runtime report yet. Common 0.1.10 source and theme pinned; individual shared UI component and hook registry migration pending.
+Android CI and device tests required. APK not redistributed.

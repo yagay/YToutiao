@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><package android:name="com.ss.android.article.news"/></queries>
+    <application android:name=".ToutiaoApp" android:label="YToutiao" android:description="@string/module_description" android:theme="@style/YCommonAppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
+        <activity android:name=".SettingsActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/></intent-filter>
+        </activity>
+    </application>
+</manifest>

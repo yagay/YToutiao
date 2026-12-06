@@ -1,0 +1,32 @@
+package com.yagay.ytoutiao;
+import java.util.*;
+import java.util.function.Predicate;
+
+final class Rules {
+    static final String GROUP="ytoutiao";
+    static final String[] FLAGS={"enabled","feed_ads","live","video","wenda","keywords_enabled","authors_enabled","allow_empty","article_ads","tabs_enabled","diagnostics"};
+    record Item(boolean recognized, boolean ad, boolean live, boolean video, boolean wenda, String title, String author) {}
+    record Config(boolean enabled, boolean ads, boolean live, boolean video, boolean wenda, String keywords, String authors, boolean allowEmpty) {
+        boolean matches(Item i) {
+            if (!enabled || !i.recognized()) return false;
+            return (ads && i.ad()) || (live && i.live()) || (video && i.video()) ||
+                (wenda && i.wenda()) || contains(i.title(),keywords) || contains(i.author(),authors);
+        }
+    }
+    static boolean contains(String value,String lines) {
+        if(value==null || lines==null) return false;
+        String v=value.toLowerCase(Locale.ROOT);
+        for(String line:lines.split("\\R")) {
+            String k=line.trim().toLowerCase(Locale.ROOT);
+            if(!k.isEmpty() && v.contains(k)) return true;
+        }
+        return false;
+    }
+    static <T> List<T> filtered(List<T> original,Predicate<T> drop,boolean allowEmpty) {
+        if(original.isEmpty()) return original;
+        ArrayList<T> kept=new ArrayList<>(original.size());
+        for(T element:original) if(!drop.test(element)) kept.add(element);
+        if(kept.size()==original.size() || (kept.isEmpty() && !allowEmpty)) return original;
+        return kept;
+    }
+}
