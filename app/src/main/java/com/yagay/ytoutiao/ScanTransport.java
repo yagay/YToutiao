@@ -1,0 +1,101 @@
+package com.yagay.ytoutiao;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.AtomicFile;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.concurrent.*;
+
+/** Module-only catalog transport. Private host fallback is optional Root-readable, never world-readable. */
+final class ScanTransport {
+    static final String HOST="com.ss.android.article.news", AUTHORITY="com.yagay.ytoutiao.scan";
+    static final String FILE="navigation-scan-v1.json";
+    static final int LIMIT=180*1024;
+    record Snapshot(long version,long hostUpdate,long time,List<ScanInventory.Entry> tabs,List<ScanInventory.Entry> channels,Map<String,Long> features,List<String> models,int dropped){}
+    static long[] identity(Context c)throws Exception{
+        PackageInfo info=c.getPackageManager().getPackageInfo(HOST,0);return new long[]{info.getLongVersionCode(),info.lastUpdateTime};
+    }
+    static String encode(ScanInventory inv,long[] identity)throws JSONException{
+        JSONObject o=new JSONObject().put("schema",1).put("package",HOST).put("version",identity[0]).put("hostUpdate",identity[1]).put("time",inv.updated()).put("dropped",inv.dropped());
+        for(String group:List.of("tabs","channels")){
+            JSONArray arr=new JSONArray();for(var e:inv.entries(group))arr.put(new JSONObject().put("id",e.id()).put("title",e.title()).put("protected",e.protectedEntry()).put("historical",e.historical()));o.put(group,arr);
+        }
+        o.put("features",new JSONObject(inv.features()));JSONArray models=new JSONArray();
+        for(var m:inv.models())models.put(new JSONObject().put("type",m.type()).put("roles",new JSONArray(m.roles())).put("count",m.count()));
+        o.put("models",models);return o.toString();
+    }
+    static Snapshot decode(String text,long[] identity)throws Exception{
+        if(text==null||text.length()>LIMIT||text.getBytes(StandardCharsets.UTF_8).length>LIMIT)throw new IOException("invalid snapshot size");
+        JSONObject o=new JSONObject(text);
+        if(o.getInt("schema")!=1||!HOST.equals(o.getString("package"))||o.getLong("version")!=identity[0]||o.getLong("hostUpdate")!=identity[1])throw new IOException("host version changed");
+        Map<String,Long> features=new LinkedHashMap<>();JSONObject f=o.optJSONObject("features");
+        if(f!=null)for(String k:Rules.FLAGS)if(f.has(k))features.put(k,Math.max(0,f.optLong(k)));
+        List<String> models=new ArrayList<>();JSONArray a=o.optJSONArray("models");
+        if(a!=null)for(int i=0;i<Math.min(a.length(),ScanInventory.MODEL_LIMIT);i++){
+            JSONObject m=a.optJSONObject(i);if(m==null)continue;String type=m.optString("type");
+            if(!type.matches("[A-Za-z0-9_.$]{1,240}"))continue;
+            JSONArray roles=m.optJSONArray("roles");List<String> valid=new ArrayList<>();
+            if(roles!=null)for(int j=0;j<Math.min(roles.length(),32);j++){String k=roles.optString(j);if(Set.of(Rules.FLAGS).contains(k)||k.equals("unknown")||k.equals("recognized_other"))valid.add(k);}
+            models.add(type+" | "+String.join(", ",valid)+" | "+Math.max(0,m.optLong("count")));
+        }
+        long time=o.getLong("time");if(time<0||time>System.currentTimeMillis()+300000)throw new IOException("invalid time");
+        return new Snapshot(identity[0],identity[1],time,entries(o.getJSONArray("tabs")),entries(o.getJSONArray("channels")),Map.copyOf(features),List.copyOf(models),Math.max(0,o.optInt("dropped")));
+    }
+    private static List<ScanInventory.Entry> entries(JSONArray a)throws Exception{
+        if(a.length()>ScanInventory.NAV_LIMIT)throw new IOException("too many entries");
+        List<ScanInventory.Entry> out=new ArrayList<>();Set<String> seen=new HashSet<>();
+        for(int i=0;i<a.length();i++){
+            JSONObject e=a.getJSONObject(i);String id=e.getString("id"),title=e.optString("title");
+            if(!ScanInventory.validId(id)||!seen.add(id)||title.length()>100||title.matches(".*[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069].*"))throw new IOException("invalid entry");
+            out.add(new ScanInventory.Entry(id,title,e.optBoolean("protected"),e.optBoolean("historical")));
+        }return List.copyOf(out);
+    }
+    static File file(Context c){return new File(c.getFilesDir(),FILE);}
+    static synchronized void write(File f,String text)throws IOException{
+        byte[] bytes=text.getBytes(StandardCharsets.UTF_8);if(bytes.length>LIMIT)throw new IOException("snapshot too large");
+        AtomicFile a=new AtomicFile(f);FileOutputStream out=null;
+        try{out=a.startWrite();out.write(bytes);a.finishWrite(out);}
+        catch(IOException|RuntimeException e){if(out!=null)a.failWrite(out);throw e;}
+    }
+    static synchronized String read(File f)throws IOException{
+        AtomicFile a=new AtomicFile(f);try(FileInputStream in=a.openRead()){
+            byte[] bytes=in.readNBytes(LIMIT+1);if(bytes.length>LIMIT)throw new IOException("snapshot too large");return new String(bytes,StandardCharsets.UTF_8);
+        }
+    }
+    private final ScanInventory inventory;
+    private volatile Context context;
+    private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"YToutiao-scan");t.setDaemon(true);return t;});
+    private long published=-1;private long[] hostIdentity;private boolean initialised;
+    ScanTransport(ScanInventory inv){inventory=inv;}
+    synchronized void attach(Context c){
+        if(c==null||context!=null)return;Context app=c.getApplicationContext();context=app==null?c:app;
+        worker.scheduleWithFixedDelay(this::publish,0,2,TimeUnit.SECONDS);
+    }
+    private void publish(){
+        Context c=context;if(c==null)return;
+        try{
+            if(!initialised){
+                hostIdentity=identity(c);initialised=true;
+                try{Snapshot old=decode(read(file(c)),hostIdentity);inventory.restore(old.tabs(),old.channels());}catch(Exception ignored){}
+            }
+            long rev=inventory.revision();if(rev==0||rev==published)return;
+            String json=encode(inventory,hostIdentity);
+            write(file(c),json);
+            try{
+                Bundle args=new Bundle();args.putString("snapshot",json);
+                Bundle result=c.getContentResolver().call(Uri.parse("content://"+AUTHORITY),"publish",null,args);
+                if(result==null||!result.getBoolean("accepted"))throw new IOException("provider unavailable");
+                published=rev;
+            }catch(Exception|LinkageError e){
+                // File is still available for explicit Root fallback. Do not spam Binder on every callback.
+                published=rev;
+                android.util.Log.i("YToutiao","Scan provider unavailable: "+e.getClass().getSimpleName());
+            }
+        }catch(Exception|LinkageError e){android.util.Log.w("YToutiao","Scan checkpoint failed: "+e.getClass().getSimpleName());}
+    }
+}

@@ -32,3 +32,6 @@ YCommon 0.1.28 shared four-route catalog, searchable feature descriptions, favor
 Aligned with Xhongguo test settings structure: category navigation, secondary pages, common accordion headers and counts, subsection cards, searchable explanations with result navigation, common editor dialogs and async auto-save. Existing preference keys and host hooks unchanged.
 
 Uses YCommon 0.1.31: shared bulk cleanup, editor validation, header and corrected default value persistence. Bulk actions are limited to explicitly listed cleanup switches.
+
+## 0.13.0-scan
+Automatic official navigation/channel inventory before filtering; official titles where observed, protected items, visual hide/order editors, private persistent catalog, UID-checked module provider and optional Root fallback. Passive known/unknown model census and native cleanup observations operate independently of enabled cleanup rules. Unknown models are never automatically removed.

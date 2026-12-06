@@ -37,3 +37,6 @@ SettingsActivity uses CommonCatalogHost, SharedNavigation and common row/editors
 Xhongguo-inspired settings catalog on YCommon 0.1.30. Five categories with dedicated groups and subsections, four matching navigation vectors, common search results and explanation dialogs, serialized changed-key saving. Host-specific validation and root tools preserved. UI requires device acceptance.
 
 0.1.31 follow-up: common bulk action components for ads/content/mine, validation before dialog commit, default-speed value written when previously blank, no change to host hooks.
+
+## 0.13.0 automatic discovery
+Navigation and channels use official lists; name fallback is ID only. Module provider accepts only official host UID in the same user, write-only, size/version validated; Android package visibility may require Root fallback. Known card roles and native container observations are automatic; new unknown types remain unclassified. No content or author data in inventory. Existing feature preference keys retained. Device validation required.

@@ -12,9 +12,11 @@ public final class SettingsActivity extends Activity {
     private SharedPreferences prefs;
     private final Map<String,CompoundButton> switches=new LinkedHashMap<>();
     private final Map<String,EditText> inputs=new LinkedHashMap<>();
+    private ScanTransport.Snapshot scanSnapshot;
+    private TextView scanStatus;
     private com.yagay.xhongguo.ui.CommonCatalogHost catalog;
     @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null)includeRoot=b.getBoolean("include_root");render();}
-    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();}
+    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();readScan(false,null);}
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
@@ -24,7 +26,7 @@ public final class SettingsActivity extends Activity {
         catalog=new com.yagay.xhongguo.ui.CommonCatalogHost(this,theme,getSharedPreferences("common_catalog_ui",MODE_PRIVATE),
             new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools});
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();
-        catalog.homeHeader("YToutiao · Y头条","0.12.0-common-ui · 今日头条 17.6.9 候选适配");
+        catalog.homeHeader("YToutiao · Y头条","0.13.0-scan · 今日头条 17.6.9 候选适配");
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
@@ -37,12 +39,18 @@ public final class SettingsActivity extends Activity {
         LinearLayout ads=catalog.pageGroup("ads","广告容器与卡片","清理已识别的原生广告","shield");toggle(ads,"feed_ads","信息流广告");toggle(ads,"splash_ads","开屏容器隐藏（实验）");toggle(ads,"article_ads","文章广告（实验，重启恢复）");toggle(ads,"video_ads","短视频广告卡片（实验）");LinearLayout searchAds=catalog.pageGroup("ads","搜索广告","原生搜索与网页规则","search");toggle(searchAds,"search_ads","搜索页横幅及顶部广告");toggle(searchAds,"search_web_ads","搜索网页广告标记过滤（实验）");input(searchAds,"search_selectors","每行一个已确认的 CSS 选择器，例如 .ad-card 或 [data-is-ad=\"1\"]");LinearLayout videoAds=catalog.pageGroup("ads","播放与相关推荐","广告自动播放及视频详情","play");toggle(videoAds,"ad_autoplay","禁止信息流广告自动播放");toggle(videoAds,"video_related_ads","视频相关推荐广告");
         LinearLayout content=catalog.pageGroup("content","内容类型","按已识别的数据模型过滤","filter");toggle(content,"live","直播");toggle(content,"video","视频");toggle(content,"wenda","问答");toggle(content,"series","系列视频（包含短剧，不保证仅短剧）");toggle(content,"novel","小说历史卡片");toggle(content,"short_video","短视频");toggle(content,"drama","热门短剧卡片");LinearLayout cards=catalog.subsection(content,"推荐卡片","grid");toggle(cards,"red_packet","红包卡片");toggle(cards,"follow_cards","推荐关注卡片（实验）");toggle(cards,"commerce_cards","电商组合及问卷卡片（实验）");toggle(cards,"products","含商品列表的微头条");
         LinearLayout keywords=catalog.pageGroup("content","关键词与作者","自定义标题、作者及 UID 匹配","search");toggle(keywords,"keywords_enabled","标题关键词");input(keywords,"keywords","每行一个关键词");toggle(keywords,"authors_enabled","作者昵称关键词");input(keywords,"authors","每行一个昵称关键词");toggle(keywords,"author_ids_enabled","作者 UID 精确过滤");input(keywords,"author_ids","每行一个 UID");toggle(keywords,"allow_empty","允许整页过滤为空");
-        LinearLayout nav=catalog.pageGroup("interface","底部导航与频道","保护当前入口和核心频道","panel-bottom");toggle(nav,"tabs_enabled","底部导航过滤（实验）");input(nav,"tabs","每行一个真实 Tab ID（不填写名称）");toggle(nav,"channels_enabled","频道过滤（实验）");input(nav,"channels","每行一个实际频道键，可在日志查看");toggle(nav,"channel_sort","自定义频道顺序（实验）");input(nav,"channel_order","每行一个频道 ID，未列出的保留原顺序");button(nav,"从诊断日志选择导航和频道（Root）",this::chooseNav);
+        LinearLayout nav=catalog.pageGroup("interface","底部导航与频道","从官方数据自动扫描，保护核心入口","panel-bottom");
+        scanStatus=new TextView(this);scanStatus.setTextColor(theme.getSecondary());scanStatus.setText("打开今日头条首页后自动扫描");nav.addView(scanStatus);
+        toggle(nav,"tabs_enabled","底部导航过滤（实验）");backing("tabs");button(nav,"选择隐藏的底部导航",()->chooseScan("tabs"));
+        toggle(nav,"channels_enabled","频道过滤（实验）");backing("channels");button(nav,"选择隐藏的频道",()->chooseScan("channels"));
+        toggle(nav,"channel_sort","自定义频道顺序（实验）");backing("channel_order");button(nav,"调整频道顺序",this::chooseOrder);
+        button(nav,"刷新自动扫描列表",()->readScan(false,()->Toast.makeText(this,scanSnapshot==null?"尚无扫描结果，请打开头条首页":"已刷新扫描列表",Toast.LENGTH_SHORT).show()));
+        button(nav,"读取宿主扫描缓存（可选 Root）",()->readScan(true,null));
         LinearLayout mine=catalog.pageGroup("interface","我的页面","推广、直播、音频及收藏入口","grid");toggle(mine,"mine_mall","商城及电商直播卡");toggle(mine,"mine_coin","金币／红包卡片");toggle(mine,"mine_banner","横幅推广");toggle(mine,"mine_brand","顶部品牌广告");toggle(mine,"mine_carousel","营销轮播");toggle(mine,"mine_ai","AI 入口");toggle(mine,"mine_audio","听书／音频卡片");toggle(mine,"mine_live","直播卡片");toggle(mine,"mine_playlet","短剧收藏卡片");
         LinearLayout playback=catalog.pageGroup("playback","后台与系统媒体","保留原生场景、音频焦点及权限","play");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"background_avoid_technical_pause","官方后台可用时关闭技术性自动暂停（实验）");toggle(playback,"system_media","启用官方系统媒体连接（实验）");LinearLayout gestures=catalog.pageGroup("playback","手势与小窗","官方长按、半屏进度及小窗选项","tune");toggle(gestures,"gesture_speed","开启官方长按倍速手势");toggle(gestures,"gesture_half_progress","开启半屏进度手势");toggle(gestures,"window_all_pages","开放官方小窗页面配置（不绕过权限）");
         LinearLayout video=catalog.pageGroup("playback","播放行为","自动播放、默认倍速及相关推荐","play");toggle(video,"search_autoplay","禁止搜索视频自动播放");toggle(video,"video_no_auto_next","关闭官方自动播放下一条");toggle(video,"default_speed_enabled","默认倍速（传统播放器，实验）");input(video,"default_speed","输入 0.5–3，如 1.25");toggle(video,"video_related_live","隐藏视频相关推荐直播");
         LinearLayout reading=catalog.pageGroup("reading","文字选择","原生正文、评论及网页文本","text");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","评论／回复文字选择（原生绑定，实验）");toggle(reading,"search_web_select","搜索网页系统文字选择（实验）");LinearLayout related=catalog.pageGroup("reading","相关推荐","原生文章相关推荐容器","grid");toggle(related,"article_related","隐藏文章相关推荐（原生组件）");
-        LinearLayout debug=catalog.group(2,"诊断状态");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"查看功能诊断状态（Root）",this::showDiagnosticStatus);
+        LinearLayout debug=catalog.group(2,"诊断状态");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"查看功能诊断状态（Root）",this::showDiagnosticStatus);button(debug,"查看自动扫描与清理发现",this::showScanEvidence);
         LinearLayout tools=catalog.group(3,"日志与报告");button(tools,"开始新的诊断测试",this::clearDiagnostics);button(tools,"导出配置诊断",this::export);button(tools,"导出完整诊断 ZIP",this::exportZip);
         button(tools,"重试保存设置",this::save);
         catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
@@ -81,30 +89,92 @@ public final class SettingsActivity extends Activity {
             }
         }
         catalog.saveDraftAsync(prefs,switches,inputs,ok->{if(!ok&&!isDestroyed())Toast.makeText(this,"保存失败，可在工具中重试",Toast.LENGTH_LONG).show();});}catch(Exception e){Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
-    private void chooseNav(){
-        new android.app.AlertDialog.Builder(this).setTitle("读取导航 ID")
-            .setMessage("只读取最近 YToutiao 日志中的 NAV_ID。先启用详细日志并打开头条首页。需要 Root；确认选择后自动保存规则。")
-            .setNegativeButton("取消",null).setPositiveButton("读取",(d,w)->new Thread(()->{
-                String logs=RootLog.read();Map<String,Set<String>> found=new LinkedHashMap<>();
-                java.util.regex.Matcher m=java.util.regex.Pattern.compile("NAV_ID (tabs|channel) ([A-Za-z0-9_.:-]{1,120})").matcher(logs);
-                while(m.find())found.computeIfAbsent(m.group(1),k->new LinkedHashSet<>()).add(m.group(2));
-                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())showNavChoices(found);});
-            },"YToutiao-nav").start()).show();
+    private void backing(String key){EditText e=new EditText(this);e.setText(prefs.getString(key,""));inputs.put(key,e);}
+    private String scanLabel(ScanInventory.Entry e){
+        return (e.title().isBlank()?e.id():e.title())+(e.protectedEntry()?"（保护）":"")+(e.historical()?"（上次发现）":"");
     }
-    private void showNavChoices(Map<String,Set<String>> found){
-        if(found.isEmpty()){Toast.makeText(this,"未发现导航 ID，请先刷新头条并检查 Root",Toast.LENGTH_LONG).show();return;}
-        ArrayList<String> ids=new ArrayList<>(),groups=new ArrayList<>(),labels=new ArrayList<>();
-        for(var entry:found.entrySet())for(String id:entry.getValue()){ids.add(id);groups.add(entry.getKey());labels.add((entry.getKey().equals("tabs")?"底部：":"频道：")+id);}
-        Set<String> tabs=Rules.lines(inputs.get("tabs").getText().toString()),channels=Rules.lines(inputs.get("channels").getText().toString());
-        boolean[] selected=new boolean[ids.size()];
-        for(int i=0;i<ids.size();i++)selected[i]=(groups.get(i).equals("tabs")?tabs:channels).contains(ids.get(i));
-        new android.app.AlertDialog.Builder(this).setTitle("勾选需要隐藏的入口")
-            .setMultiChoiceItems(labels.toArray(new String[0]),selected,(d,i,v)->selected[i]=v)
-            .setNegativeButton("取消",null).setPositiveButton("应用到草稿",(d,w)->{
-                for(int i=0;i<ids.size();i++){Set<String> set=groups.get(i).equals("tabs")?tabs:channels;if(selected[i])set.add(ids.get(i));else set.remove(ids.get(i));}
-                inputs.get("tabs").setText(String.join("\n",tabs));inputs.get("channels").setText(String.join("\n",channels));
-                Toast.makeText(this,"已填入规则，将自动保存",Toast.LENGTH_SHORT).show();
-            }).show();
+    private void readScan(boolean root,Runnable done){
+        if(scanStatus==null||isDestroyed())return;
+        new Thread(()->{
+            ScanTransport.Snapshot next=null;String error="";
+            try{
+                long[] identity=ScanTransport.identity(this);
+                String raw=root?RootLog.scan(hostDataDir()):ScanTransport.read(ScanTransport.file(this));
+                next=ScanTransport.decode(raw,identity);
+                if(root)ScanTransport.write(ScanTransport.file(this),raw);
+            }catch(Exception e){error=e.getClass().getSimpleName();}
+            ScanTransport.Snapshot result=next;String failure=error;
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                if(result!=null&&(scanSnapshot==null||result.time()>=scanSnapshot.time()))scanSnapshot=result;
+                if(result==null&&scanSnapshot!=null){
+                    try{long[] id=ScanTransport.identity(this);if(scanSnapshot.version()!=id[0]||scanSnapshot.hostUpdate()!=id[1])scanSnapshot=null;}catch(Exception e){scanSnapshot=null;}
+                }
+                if(scanStatus!=null)scanStatus.setText(scanSnapshot==null?"未收到扫描结果。打开头条首页和频道；若仍未收到，可读取 Root 缓存。":
+                    "底部 "+scanSnapshot.tabs().size()+" 项 · 频道 "+scanSnapshot.channels().size()+" 项\n最近扫描："+new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new java.util.Date(scanSnapshot.time())));
+                if(root&&result==null)Toast.makeText(this,"读取扫描缓存失败："+failure,Toast.LENGTH_LONG).show();
+                if(done!=null)done.run();
+            });
+        },"YToutiao-scan-read").start();
+    }
+    private void chooseScan(String group){
+        readScan(false,()->{
+            if(scanSnapshot==null){Toast.makeText(this,"请先打开今日头条完成扫描",Toast.LENGTH_LONG).show();return;}
+            List<ScanInventory.Entry> list=group.equals("tabs")?scanSnapshot.tabs():scanSnapshot.channels();
+            if(list.isEmpty()){Toast.makeText(this,"还未发现此类入口，请打开对应页面",Toast.LENGTH_LONG).show();return;}
+            Set<String> blocked=Rules.lines(inputs.get(group).getText().toString());
+            boolean[] checked=new boolean[list.size()];String[] labels=new String[list.size()];
+            for(int i=0;i<list.size();i++){var e=list.get(i);labels[i]=scanLabel(e);checked[i]=!e.protectedEntry()&&blocked.contains(e.id());}
+            new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(group.equals("tabs")?"底部导航 · 勾选隐藏":"频道 · 勾选隐藏")
+                .setMultiChoiceItems(labels,checked,(dialog,i,selected)->{
+                    if(list.get(i).protectedEntry()){checked[i]=false;((android.app.AlertDialog)dialog).getListView().setItemChecked(i,false);}else checked[i]=selected;
+                }).setNegativeButton("取消",null).setPositiveButton("应用",(dialog,w)->{
+                    for(int i=0;i<list.size();i++){var e=list.get(i);if(checked[i]&&!e.protectedEntry())blocked.add(e.id());else blocked.remove(e.id());}
+                    inputs.get(group).setText(String.join("\n",blocked));save();
+                    Toast.makeText(this,"规则已更新，下次官方列表刷新或重启生效",Toast.LENGTH_SHORT).show();
+                }).show();
+        });
+    }
+    private void chooseOrder(){
+        readScan(false,()->{
+            if(scanSnapshot==null||scanSnapshot.channels().isEmpty()){Toast.makeText(this,"请先打开头条频道",Toast.LENGTH_LONG).show();return;}
+            List<ScanInventory.Entry> movable=new ArrayList<>();
+            for(var e:scanSnapshot.channels())if(!e.protectedEntry()&&!e.historical())movable.add(e);
+            List<String> old=new ArrayList<>(Rules.lines(inputs.get("channel_order").getText().toString()));
+            movable.sort(Comparator.comparingInt(e->{int index=old.indexOf(e.id());return index<0?Integer.MAX_VALUE:index;}));
+            LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(12),dp(8),dp(12),dp(8));
+            ScrollView scroll=new ScrollView(this);scroll.addView(body);
+            Runnable[] redraw=new Runnable[1];redraw[0]=()->{
+                body.removeAllViews();
+                TextView hint=new TextView(this);hint.setText("使用上下按钮调整可移动频道，核心频道位置保持不变。");body.addView(hint);
+                for(int i=0;i<movable.size();i++){
+                    final int index=i;LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                    TextView name=new TextView(this);name.setText(scanLabel(movable.get(i)));row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                    TextView up=theme.button("↑",false,()->{if(index>0){Collections.swap(movable,index,index-1);redraw[0].run();}return kotlin.Unit.INSTANCE;});
+                    TextView down=theme.button("↓",false,()->{if(index+1<movable.size()){Collections.swap(movable,index,index+1);redraw[0].run();}return kotlin.Unit.INSTANCE;});
+                    row.addView(up,new LinearLayout.LayoutParams(dp(48),-2));row.addView(down,new LinearLayout.LayoutParams(dp(48),-2));body.addView(row);
+                }
+            };redraw[0].run();
+            new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("频道排序").setView(scroll).setNegativeButton("取消",null)
+                .setNeutralButton("恢复官方顺序",(dialog,w)->{inputs.get("channel_order").setText("");save();})
+                .setPositiveButton("应用",(dialog,w)->{
+                    List<String> ids=new ArrayList<>();for(var e:movable)ids.add(e.id());
+                    // Preserve rules for previously configured IDs not observed in this batch.
+                    for(String id:old)if(!ids.contains(id))ids.add(id);
+                    inputs.get("channel_order").setText(String.join("\n",ids));save();
+                }).show();
+        });
+    }
+    private void showScanEvidence(){
+        readScan(false,()->{
+            if(scanSnapshot==null){Toast.makeText(this,"尚无自动扫描快照",Toast.LENGTH_LONG).show();return;}
+            StringBuilder b=new StringBuilder("实际发现次数（不是清理成功次数）\n");
+            scanSnapshot.features().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e->b.append(e.getKey()).append(" · ").append(e.getValue()).append('\n'));
+            b.append("\n已识别/未知内容模型（未知模型只记录，不自动删除）\n");
+            for(String m:scanSnapshot.models())b.append(m).append('\n');b.append("超过容量的模型：").append(scanSnapshot.dropped());
+            TextView t=new TextView(this);t.setText(b);t.setTextIsSelectable(true);t.setPadding(dp(12),dp(12),dp(12),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(t);
+            new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("自动扫描与清理发现").setView(scroll).setPositiveButton("关闭",null).show();
+        });
     }
     private String diagnosticEpoch(){try{return prefs==null?"initial":prefs.getString("diagnostic_epoch","initial");}catch(Exception e){return "initial";}}
     private String hostDataDir(){
@@ -166,10 +236,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.12.0-common-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.13.0-scan\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,false)).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.12.0-common-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.13.0-scan\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }

@@ -14,6 +14,10 @@ final class RootLog {
             return "No diagnostic snapshot for the current test epoch. Open host and reproduce after clearing.\n";
         return result;
     }
+    static String scan(String dataDir){
+        if(dataDir==null||!dataDir.matches("/data/(?:data|user/[0-9]+|user_de/[0-9]+)/com\\.ss\\.android\\.article\\.news"))return "";
+        return execute("cat "+dataDir+"/files/"+ScanTransport.FILE,ScanTransport.LIMIT);
+    }
     private static String execute(String command,int limit){
         Process p=null;ExecutorService worker=Executors.newSingleThreadExecutor();
         try{

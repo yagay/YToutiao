@@ -2,6 +2,7 @@ package com.yagay.ytoutiao;
 import java.util.*;
 final class NavigationRules {
     private static final Set<String> CORE=Set.of("home","recommend","main","mine","__all__","tab_home","tab_mine","feed");
+    static boolean protectedId(String id,String first,String current){return CORE.contains(id)||Objects.equals(id,first)||Objects.equals(id,current);}
     static List<String> tabs(List<String> ids,Set<String> blocked,String current){
         if(ids.isEmpty()||blocked.isEmpty())return ids;
         ArrayList<String> next=new ArrayList<>();

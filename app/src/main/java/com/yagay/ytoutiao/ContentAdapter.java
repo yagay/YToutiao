@@ -55,6 +55,10 @@ final class ContentAdapter {
         if(o==null)return new Rules.Item(false,false,false,false,false,"","");
         String name=o.getClass().getName();
         String exactType=EXACT_CARD_TYPES.get(name);
+        // Subclasses of a verified card type inherit its semantic role. Unknown classes are observed, never guessed.
+        if(exactType==null)for(Class<?> type=o.getClass().getSuperclass();type!=null&&type!=Object.class;type=type.getSuperclass()){
+            exactType=EXACT_CARD_TYPES.get(type.getName());if(exactType!=null)break;
+        }
         if(is(cell,o)){a=read(o,"getArticle");k=read(o,"getItemCell");}
         else if(is(item,o)) k=o;
         else if(kmpCell!=null&&kmpCell.isInstance(o)&&kmpCellItem!=null){
@@ -67,9 +71,9 @@ final class ContentAdapter {
         Object classification=read(k,"getArticleClassification");
         Object base=read(k,"getArticleBase");
         String title=str(base,"getTitle");if(title.isEmpty()) title=str(a,"getTitle");
-        boolean videoAd=name.equals("com.bytedance.news.ad.shortvideo.ShortVideoAdCell");
+        boolean videoAd="video_ads".equals(exactType);
         boolean ad=bool(classification,"isAD") || videoAd;
-        boolean live=bool(a,"isLiveVideo") || (o!=null && o.getClass().getName().equals("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell"));
+        boolean live=bool(a,"isLiveVideo") || "live".equals(exactType);
         boolean video=bool(a,"isVideoArticle")||bool(classification,"isLongVideo")||bool(read(k,"getContainsElements"),"getHasVideo");
         boolean wenda=bool(classification,"isWenda")||bool(a,"isWendaArticle");
         Set<String> types=new HashSet<>();
@@ -79,8 +83,7 @@ final class ContentAdapter {
         // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
         if(bool(a,"isUgcVideo") || name.equals("com.bytedance.smallvideo.feed.cell.SmallVideoCell"))types.add("short_video");
         Object user=read(k,"getUserInfo");
-        String room=str(read(user,"getLiveInfo"),"getRoomID");
-        if(!room.isEmpty()&&!room.equals("0")&&room.matches("[0-9]+"))live=true;
+        // An author having a live room is not evidence that this article is a live card.
         String author=str(user,"getName");if(author.isEmpty())author=str(a,"getUserName");
         Object uid=read(user,"getUserID");
         String authorId=uid instanceof Number n&&n.longValue()>0?Long.toString(n.longValue()):uid instanceof String s&&s.matches("[1-9][0-9]{0,19}")?s:"";

@@ -1,1 +1,1 @@
-0.12.0 — use shared navigation drawable resources directly
+0.13.0 automatic native navigation and cleanup discovery
