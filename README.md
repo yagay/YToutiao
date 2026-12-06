@@ -16,3 +16,6 @@ KMP CellRef wrapper recognition using unique ItemCell field; native contains-ele
 
 ## 0.7.0-integration
 Scoped search WebView CSS filter and selectable text, native article render root selection, comment and reply binding selection, official speed/progress gesture configuration, native system media connection and optional technical background-pause setting, native all-page float-window configuration. The search live DOM rules are experimental; native media actions and window permission/scene remain host-owned. No compilation or CI.
+
+## 0.8.0-integration
+Short-video response interception resolves the actual IFeedResponse implementation and scopes changes to the exact response instance. Native media callback semantic lookup uses the .dragprogress method marker and callback/helper class contract. Stable business method names may resolve changed obfuscated parameter types only when a unique anchored shape remains. Independent optional content models and exact card classification. No build or CI; runtime coverage is not proven.

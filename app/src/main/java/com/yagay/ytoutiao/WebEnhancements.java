@@ -68,7 +68,11 @@ final class WebEnhancements {
         if(now-s.last<2500)return;
         s.last=now;view.post(()->{if(states.get(view)==s)apply(view,s);});
     }
-    void detach(WebView view){if(main())states.remove(view);else view.post(()->states.remove(view));}
+    void detach(WebView view){
+        // Cancel scheduled tasks; keep weak state for reattachment so disabling can remove the style.
+        if(main()){State s=states.get(view);if(s!=null)s.generation++;}
+        else view.post(()->detach(view));
+    }
     void refreshOwned(){if(!main())return;for(WebView w:new ArrayList<>(states.keySet()))if(w!=null){State s=states.get(w);if(s!=null)apply(w,s);}}
     private void apply(WebView w,State s){
         if(!main()||!w.isAttachedToWindow()||w.getProgress()<65)return;

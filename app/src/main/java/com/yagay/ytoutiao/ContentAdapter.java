@@ -9,24 +9,39 @@ final class ContentAdapter {
     private final Field kmpCellItem;
     private final Map<Class<?>, Map<String,Optional<Method>>> methods=new ConcurrentHashMap<>();
     ContentAdapter(ClassLoader l) throws ClassNotFoundException {
-        cell=Class.forName("com.bytedance.android.ttdocker.cellref.CellRef",false,l);
-        item=Class.forName("com.toutiao.kmp.content.ItemCell",false,l);
-        assemble=Class.forName("com.toutiao.kmp.content.AssembleCell",false,l);
-        article=Class.forName("com.bytedance.android.ttdocker.article.Article",false,l);
+        cell=optional(l,"com.bytedance.android.ttdocker.cellref.CellRef");
+        item=optional(l,"com.toutiao.kmp.content.ItemCell");
+        assemble=optional(l,"com.toutiao.kmp.content.AssembleCell");
+        article=optional(l,"com.bytedance.android.ttdocker.article.Article");
+        if(cell==null&&item==null&&article==null)throw new ClassNotFoundException("no supported content model");
         Class<?> wrapped=null;Field field=null;
         try{
             wrapped=Class.forName("com.toutiao.kmp.model.CellRef",false,l);
-            for(Field f:wrapped.getDeclaredFields())if(!Modifier.isStatic(f.getModifiers())&&f.getType()==item){
+            for(Field f:wrapped.getDeclaredFields())if(item!=null&&!Modifier.isStatic(f.getModifiers())&&f.getType()==item){
                 if(field!=null){field=null;break;}field=f;
             }
             if(field!=null)field.setAccessible(true);
         }catch(Exception|LinkageError ignored){field=null;}
         kmpCell=wrapped;kmpCellItem=field;
     }
+    private static Class<?> optional(ClassLoader l,String name){try{return Class.forName(name,false,l);}catch(ClassNotFoundException|LinkageError e){return null;}}
+    private static boolean is(Class<?> type,Object o){return type!=null&&type.isInstance(o);}
+    private static final Map<String,String> EXACT_CARD_TYPES=Map.ofEntries(
+        Map.entry("com.bytedance.news.ad.shortvideo.ShortVideoAdCell","video_ads"),
+        Map.entry("com.bytedance.smallvideo.feed.cell.SmallVideoCell","short_video"),
+        Map.entry("com.ss.android.ugc.detail.detail.videocard.hotplaylet.RecentHotPlayletCellRef","drama"),
+        Map.entry("com.bytedance.article.model.NovelHistoryCell","novel"),
+        Map.entry("com.ss.android.article.base.feature.feed.provider.RedPacketCellProvider$RedPacketCell","red_packet"),
+        Map.entry("com.bytedance.article.common.model.feed.RecommendFollowDividerCell","follow_cards"),
+        Map.entry("com.bytedance.smallvideo.feed.cell.UGCVideoRecommendUserCell","follow_cards"),
+        Map.entry("com.bytedance.live_ecommerce.docker.combination.cell.LiveCombinationCell","commerce_cards"),
+        Map.entry("com.bytedance.live_ecommerce.docker.questionnaire.ECQuestionnaireCell","commerce_cards"),
+        Map.entry("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell","live")
+    );
     Object read(Object o,String name) {
         if(o==null) return null;
         Optional<Method> m=methods.computeIfAbsent(o.getClass(),k->new ConcurrentHashMap<>()).computeIfAbsent(name,k->{
-            try { return Optional.of(o.getClass().getMethod(k)); }
+            try { Method method=o.getClass().getMethod(k);method.setAccessible(true);return Optional.of(method); }
             catch(NoSuchMethodException e){ return Optional.empty(); }
         });
         if(m.isEmpty()) return null;
@@ -37,19 +52,21 @@ final class ContentAdapter {
     String str(Object o,String name){Object v=read(o,name);return v instanceof String?(String)v:"";}
     Rules.Item adapt(Object o) {
         Object a=null,k=null;
-        if(cell.isInstance(o)){a=read(o,"getArticle");k=read(o,"getItemCell");}
-        else if(item.isInstance(o)) k=o;
+        if(o==null)return new Rules.Item(false,false,false,false,false,"","");
+        String name=o.getClass().getName();
+        String exactType=EXACT_CARD_TYPES.get(name);
+        if(is(cell,o)){a=read(o,"getArticle");k=read(o,"getItemCell");}
+        else if(is(item,o)) k=o;
         else if(kmpCell!=null&&kmpCell.isInstance(o)&&kmpCellItem!=null){
             try{k=kmpCellItem.get(o);}catch(IllegalAccessException e){return new Rules.Item(false,false,false,false,false,"","");}
         }
-        else if(assemble.isInstance(o)) k=read(o,"getItemCell");
-        else if(article.isInstance(o)){a=o;k=read(o,"getItemCell");}
-        else return new Rules.Item(false,false,false,false,false,"","");
+        else if(is(assemble,o)) k=read(o,"getItemCell");
+        else if(is(article,o)){a=o;k=read(o,"getItemCell");}
+        else if(exactType==null)return new Rules.Item(false,false,false,false,false,"","");
         if(k==null && a!=null)k=read(a,"getItemCell");
         Object classification=read(k,"getArticleClassification");
         Object base=read(k,"getArticleBase");
         String title=str(base,"getTitle");if(title.isEmpty()) title=str(a,"getTitle");
-        String name=o==null?"":o.getClass().getName();
         boolean videoAd=name.equals("com.bytedance.news.ad.shortvideo.ShortVideoAdCell");
         boolean ad=bool(classification,"isAD") || videoAd;
         boolean live=bool(a,"isLiveVideo") || (o!=null && o.getClass().getName().equals("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell"));
@@ -58,12 +75,7 @@ final class ContentAdapter {
         Set<String> types=new HashSet<>();
         Object series=read(k,"getPSeriesInfo");
         if(!str(series,"getPSeriesID").isEmpty() && !"0".equals(str(series,"getPSeriesID")))types.add("series");
-        if(name.equals("com.bytedance.article.model.NovelHistoryCell"))types.add("novel");
-        if(name.equals("com.ss.android.ugc.detail.detail.videocard.hotplaylet.RecentHotPlayletCellRef"))types.add("drama");
-        if(name.equals("com.ss.android.article.base.feature.feed.provider.RedPacketCellProvider$RedPacketCell"))types.add("red_packet");
-        if(name.equals("com.bytedance.article.common.model.feed.RecommendFollowDividerCell")||name.equals("com.bytedance.smallvideo.feed.cell.UGCVideoRecommendUserCell"))types.add("follow_cards");
-        if(name.equals("com.bytedance.live_ecommerce.docker.combination.cell.LiveCombinationCell")||name.equals("com.bytedance.live_ecommerce.docker.questionnaire.ECQuestionnaireCell"))types.add("commerce_cards");
-        if(videoAd)types.add("video_ads");
+        if(exactType!=null)types.add(exactType);
         // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
         if(bool(a,"isUgcVideo") || name.equals("com.bytedance.smallvideo.feed.cell.SmallVideoCell"))types.add("short_video");
         Object user=read(k,"getUserInfo");

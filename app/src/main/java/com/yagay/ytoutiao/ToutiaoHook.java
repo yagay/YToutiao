@@ -17,9 +17,6 @@ import com.yagay.hook.FailureFuse;
 import com.yagay.hook.HookRepairEngine;
 import com.yagay.hook.VerifiedResolution;
 import com.yagay.hook.SharedHookDispatch;
-import org.luckypray.dexkit.DexKitBridge;
-import org.luckypray.dexkit.query.FindMethod;
-import org.luckypray.dexkit.query.matchers.MethodMatcher;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,7 +37,9 @@ public final class ToutiaoHook extends XposedModule {
     private boolean started;
     private volatile SharedPreferences.OnSharedPreferenceChangeListener listener;
     private ResolutionCache diskCache;
-    private final ThreadLocal<Integer> videoFeedDepth=ThreadLocal.withInitial(()->0);
+    private final ThreadLocal<ArrayDeque<Object>> videoFeedScope=new ThreadLocal<>();
+    private final Set<Method> responseGetters=new HashSet<>();
+    private final Set<Method> attemptedResponseGetters=new HashSet<>();
     private volatile String currentTab="";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event);
@@ -110,38 +109,38 @@ public final class ToutiaoHook extends XposedModule {
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
         String key(){return owner+"#"+name+Arrays.toString(params);}
-        boolean valid(Method m){return m!=null&&m.getDeclaringClass().getName().equals(owner)&&m.getName().equals(name)&&m.getReturnType()==result&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&Arrays.equals(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new),params);}
+        boolean hasObfuscatedParameters(){return Arrays.stream(params).anyMatch(p->p.startsWith("X."));}
+        boolean shapeAllowed(){
+            // Stable business class/method and at least one stable parameter must anchor the contract.
+            return !owner.startsWith("X.")&&hasObfuscatedParameters()&&Arrays.stream(params).anyMatch(p->!p.startsWith("X."));
+        }
+        boolean valid(Method m){
+            if(m==null||!m.getDeclaringClass().getName().equals(owner)||!m.getName().equals(name)||m.getReturnType()!=result
+                ||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||m.getParameterCount()!=params.length)return false;
+            Class<?>[] actual=m.getParameterTypes();
+            for(int i=0;i<params.length;i++){
+                if(actual[i].getName().equals(params[i]))continue;
+                if(!shapeAllowed()||!params[i].startsWith("X.")||actual[i].isPrimitive()||actual[i].isArray()||actual[i]==Object.class)return false;
+            }
+            return true;
+        }
     }
     private Method exactMethod(Spec s)throws ReflectiveOperationException{
         Class<?> c=Class.forName(s.owner(),false,loader);Method found=null;
-        for(Method m:c.getDeclaredMethods())if(s.valid(m)){if(found!=null)throw new NoSuchMethodException("ambiguous "+s.key());found=m;}
-        if(found==null)throw new NoSuchMethodException(s.key());return found;
+        for(Method m:c.getDeclaredMethods())if(s.valid(m)){
+            if(found!=null)throw new NoSuchMethodException("ambiguous "+s.key());found=m;
+        }
+        if(found==null)throw new NoSuchMethodException(s.key());
+        return found;
     }
     private Method resolve(Spec spec,boolean force)throws ReflectiveOperationException{
         return VerifiedResolution.resolve(force,()->{
             Method m=resolutions.get(spec.key());if(m!=null)return m;
             if(diskCache!=null&&diskCache.contains(spec.key()))try{return exactMethod(spec);}catch(ReflectiveOperationException|LinkageError ignored){}
             return null;
-        },()->{resolutions.remove(spec.key());if(diskCache!=null)diskCache.remove(spec.key());},m->{resolutions.put(spec.key(),m);if(diskCache!=null)diskCache.put(spec.key());},()->{
-            Class<?> c=Class.forName(spec.owner(),false,loader);
-            List<Method> exact=new ArrayList<>();
-            for(Method m:c.getDeclaredMethods())if(spec.valid(m))exact.add(m);
-            if(exact.size()==1)return exact.get(0);
-            // DexKit scans only a named owner/method and exact types; never guesses a renamed method by shape alone.
-            if(exact.size()>1)throw new NoSuchMethodException("ambiguous "+spec.key());
-            try{
-                System.loadLibrary("dexkit");
-                List<Method> results=new ArrayList<>();
-                ArrayList<String> paths=new ArrayList<>();paths.add(appInfo.sourceDir);
-                if(appInfo.splitSourceDirs!=null)Collections.addAll(paths,appInfo.splitSourceDirs);
-                for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
-                    var found=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create().declaredClass(spec.owner()).name(spec.name()).returnType(spec.result().getName()).paramTypes(spec.params())));
-                    for(var data:found){Method m=data.getMethodInstance(loader);if(spec.valid(m))results.add(m);}
-                }
-                if(results.size()==1)return results.get(0);
-            }catch(Exception|LinkageError ex){Log.w(TAG,"DexKit resolution unavailable "+spec.key(),ex);}
-            throw new NoSuchMethodException(spec.key());
-        },spec::valid).value();
+        },()->{resolutions.remove(spec.key());if(diskCache!=null)diskCache.remove(spec.key());},
+        m->{resolutions.put(spec.key(),m);if(diskCache!=null)diskCache.put(spec.key());},
+        ()->exactMethod(spec),spec::valid).value();
     }
     private interface Before{Object[] run(XposedInterface.Chain c)throws Throwable;}
     private interface After{Object run(XposedInterface.Chain c,Object original)throws Throwable;}
@@ -168,26 +167,58 @@ public final class ToutiaoHook extends XposedModule {
         Rules.Item i=adapter.adapt(value);
         return cfg.matches(i)||i.recognized()&&(i.types().stream().anyMatch(this::flag)||flag("author_ids_enabled")&&!i.authorId().isEmpty()&&Rules.lines(value("author_ids")).contains(i.authorId()));
     }
+    private Method videoPresenter()throws ReflectiveOperationException{
+        Class<?> owner=Class.forName("com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter",false,loader);
+        Class<?> response=Class.forName("com.bytedance.smallvideo.depend.feed.IFeedResponse",false,loader);
+        ArrayList<Method> methods=new ArrayList<>();
+        for(Method m:owner.getDeclaredMethods()){
+            if(m.getReturnType()==void.class&&!Modifier.isStatic(m.getModifiers())&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()
+                &&Arrays.equals(m.getParameterTypes(),new Class<?>[]{boolean.class,response}))methods.add(m);
+        }
+        if(methods.size()!=1)throw new NoSuchMethodException("video presenter candidates="+methods.size());
+        return methods.get(0);
+    }
     private void installVideoFeed(){
-        Spec presenter=new Spec("com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter","b2",void.class,"boolean","com.bytedance.smallvideo.depend.feed.IFeedResponse");
         try{
-            resolve(presenter,false);
-            if(installed.add(presenter.key())){
-                engine.install("video:feed-scope",(failed,repairing)->{
-                    var handle=hook(resolve(presenter,repairing)).intercept(c->{
-                        int depth=videoFeedDepth.get();videoFeedDepth.set(depth+1);
-                        try{return c.proceed();}finally{if(depth==0)videoFeedDepth.remove();else videoFeedDepth.set(depth);}
-                    });return handle::unhook;
-                },false);
-            }
-            register("video:feed-list",new Spec("X.Kn3","getData",List.class),null,(c,r)->{
-                Rules.Config cfg=config();
-                if(videoFeedDepth.get()==0||!cfg.enabled()||adapter==null||!(r instanceof List<?> list))return r;
-                List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.allowEmpty());
-                if(result!=list)event("video:feed-removed","count="+(list.size()-result.size()));
-                return result;
-            });
+            Class<?> response=Class.forName("com.bytedance.smallvideo.depend.feed.IFeedResponse",false,loader);
+            Method contract=response.getMethod("getData");
+            if(contract.getReturnType()!=List.class||contract.getParameterCount()!=0)throw new NoSuchMethodException("IFeedResponse.getData");
+            engine.install("video:feed-scope",(failed,repairing)->{
+                Method presenter=videoPresenter();
+                var handle=hook(presenter).intercept(c->{
+                    Object item=c.getArg(1);
+                    if(!flag("enabled")||adapter==null||item==null||!response.isInstance(item))return c.proceed();
+                    if(!ensureResponseGetter(item,response))return c.proceed();
+                    ArrayDeque<Object> stack=videoFeedScope.get();
+                    if(stack==null){stack=new ArrayDeque<>();videoFeedScope.set(stack);}
+                    stack.push(item);
+                    try{return c.proceed();}finally{stack.pop();if(stack.isEmpty())videoFeedScope.remove();}
+                });
+                event("video:presenter-registered",presenter.getName());return handle::unhook;
+            },false);
         }catch(Exception|LinkageError ex){Log.w(TAG,"Short video feed unavailable",ex);}
+    }
+    private synchronized boolean ensureResponseGetter(Object response,Class<?> contract){
+        try{
+            Method m=response.getClass().getMethod("getData");
+            if(m.getReturnType()!=List.class||m.getParameterCount()!=0||Modifier.isAbstract(m.getModifiers())
+                ||Modifier.isStatic(m.getModifiers())||m.isBridge()||!contract.isAssignableFrom(response.getClass()))return false;
+            if(responseGetters.contains(m))return true;
+            if(attemptedResponseGetters.size()>=16||!attemptedResponseGetters.add(m))return false;
+            String id="video:response:"+m.getDeclaringClass().getName();
+            engine.install(id,(failed,repairing)->{
+                var lease=dispatch.subscribe(m,0,new Route(id,null,(c,r)->{
+                    ArrayDeque<Object> stack=videoFeedScope.get();
+                    if(stack==null||stack.isEmpty()||stack.peek()!=c.getThisObject()||!(r instanceof List<?> list)||adapter==null)return r;
+                    Rules.Config cfg=config();if(!cfg.enabled())return r;
+                    List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.allowEmpty());
+                    if(result!=list)event("video:feed-removed","count="+(list.size()-result.size()));
+                    return result;
+                },new FailureFuse(3),failed));
+                return lease::unhook;
+            },false);
+            responseGetters.add(m);event("video:response-registered",m.getDeclaringClass().getName());return true;
+        }catch(Exception|LinkageError ex){event("video:response-unmatched",ex.getClass().getSimpleName());return false;}
     }
     private void installSearchAds(){
         registerSemanticGate("search:banner","BannerSearchComponent","search_ads");
@@ -407,8 +438,11 @@ public final class ToutiaoHook extends XposedModule {
             Object target=c.getThisObject();
             if(target!=null){
                 Class<?> base=Class.forName("com.bytedance.components.comment.slices.baseslices.BaseContentSlice",false,loader);
-                Field field=base.getDeclaredField("b");
-                if(field.getType()==TextView.class){field.setAccessible(true);if(field.get(target) instanceof TextView t)commentSelection.release(t);}
+                Field field=null;
+                for(Field candidate:base.getDeclaredFields())if(!Modifier.isStatic(candidate.getModifiers())&&candidate.getType()==TextView.class){
+                    if(field!=null){field=null;break;}field=candidate;
+                }
+                if(field!=null){field.setAccessible(true);if(field.get(target) instanceof TextView t)commentSelection.release(t);}
             }
             return null;
         },null);
@@ -430,18 +464,31 @@ public final class ToutiaoHook extends XposedModule {
                 event("background:technical-pause-disabled","native background already eligible");return false;
             }return r;
         });
-        for(String method:List.of("onSkipToNext","onSkipToPrevious","onPlay","onPause","onSeekTo")){
-            Spec spec=method.equals("onSeekTo")?new Spec("X.SuO",method,void.class,"long"):new Spec("X.SuO",method,void.class);
-            register("media:callback:"+method,spec,null,(c,r)->{
-                if(flag("diagnostics"))event("media:callback:"+method,"official callback returned");return r;
-            });
-        }
+        installMediaCallbacks();
         register("window:show-main",new Spec("com.ss.android.video.impl.windowplayer.WindowPlayDependImpl","showWindowPlayerWhenMainActivityBack",void.class,"android.content.Context","android.os.Handler"),null,(c,r)->{
             if(flag("diagnostics"))event("window:show-main","official path returned");return r;
         });
         register("window:permission",new Spec("com.ss.android.video.business.depend.VideoWindowPlayerDependImpl","checkWindowPlayPermission",boolean.class,"android.content.Context"),null,(c,r)->{
             if(flag("diagnostics"))event("window:permission",String.valueOf(r));return r;
         });
+    }
+    private void installMediaCallbacks(){
+        // This optional diagnostic scan is not needed to enable the official system connection.
+        if(!flag("diagnostics")&&!flag("system_media"))return;
+        for(String name:List.of("onSkipToNext","onSkipToPrevious","onPlay","onPause","onSeekTo")){
+            String id="media:callback:"+name;
+            try{
+                engine.install(id,(failed,repairing)->{
+                    Class<?> owner=SemanticResolver.mediaOwner(appInfo,loader,diskCache,repairing);
+                    Method m=owner.getDeclaredMethod(name,name.equals("onSeekTo")?new Class<?>[]{long.class}:new Class<?>[0]);
+                    if(m.getReturnType()!=void.class||Modifier.isAbstract(m.getModifiers())||Modifier.isStatic(m.getModifiers()))throw new NoSuchMethodException(id);
+                    var lease=dispatch.subscribe(m,0,new Route(id,null,(c,r)->{
+                        if(flag("diagnostics"))event(id,"official callback returned");return r;
+                    },new FailureFuse(3),failed));
+                    event(id+":registered",owner.getName());return lease::unhook;
+                },flag("auto_repair"));
+            }catch(Exception|LinkageError e){Log.w(TAG,"Native media callback unavailable "+name,e);}
+        }
     }
     private void nativeGate(String id,String owner,String method,String key,boolean forced){
         register(id,new Spec(owner,method,boolean.class),null,(c,r)->{
@@ -485,7 +532,17 @@ public final class ToutiaoHook extends XposedModule {
         register("background:user-setting",new Spec("com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$$Impl","isBackgroundPlayByUser",boolean.class),null,(c,r)->{
             if(enabled("background_play")&&!Boolean.TRUE.equals(r)){event("background:local-enabled","native user preference");return true;}return r;
         });
-        register("background:effective",new Spec("com.bytedance.video.shortvideo.ShortVideoSettingsManager","isBackgroundPlayEnabled",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:effective",String.valueOf(r));return r;});
+        register("background:effective",new Spec("com.bytedance.video.shortvideo.ShortVideoSettingsManager","isBackgroundPlayEnabled",boolean.class),null,(c,r)->{
+            // 17.6.9 body is serverEnabled && localPreference. Named getter fallback if the local implementation changes.
+            Object target=c.getThisObject();
+            if(enabled("background_play")&&!Boolean.TRUE.equals(r)&&target!=null){
+                Method server=target.getClass().getMethod("isBackgroundPlayByServerEnable");
+                if(server.getReturnType()==boolean.class&&Boolean.TRUE.equals(server.invoke(target))){
+                    event("background:local-fallback","server available");return true;
+                }
+            }
+            if(flag("diagnostics"))event("background:effective",String.valueOf(r));return r;
+        });
         String ms="com.android.bytedance.player.background.mediasession.MediaSessionManager";
         register("media:register-video",new Spec(ms,"registerVideo",void.class,"android.content.Context","X.SuH","X.SuL"),null,(c,r)->{event("media:register-video","native media session");return r;});
         register("media:register-series",new Spec(ms,"registerSeriesVideo",void.class,"android.content.Context","X.SuH","X.SuN"),null,(c,r)->{event("media:register-series","native media session");return r;});
