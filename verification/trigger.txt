@@ -1,1 +1,1 @@
-0.11.0 — common 0.1.29 navigation callback fix
+0.12.0 Xhongguo-style settings and automatic saving

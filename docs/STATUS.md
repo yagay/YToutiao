@@ -32,3 +32,6 @@ Structured diagnostics and root export integrated. See docs/DIAGNOSTICS.md. Devi
 
 ## 0.11.0 common migration
 SettingsActivity uses CommonCatalogHost, SharedNavigation and common row/editors via YCommon. 52 feature descriptions, unchanged flag and text keys, home/features/status/tools. DiagnosticCatalog is host-specific; CommonFeatureDiagnostics and CommonDiagnosticCheckpoint own generic state and persistence. Existing report schema remains v1. No host hook behavior changes. Device UI/diagnostic validation required.
+
+## 0.12.0-common-ui
+Xhongguo-inspired settings catalog on YCommon 0.1.30. Five categories with dedicated groups and subsections, four matching navigation vectors, common search results and explanation dialogs, serialized changed-key saving. Host-specific validation and root tools preserved. UI requires device acceptance.
