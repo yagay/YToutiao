@@ -40,7 +40,10 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";}catch(Exception ignored){}
-        catalog.dashboardHome("Y头条","模块 "+BuildConfig.VERSION_NAME,getApplicationInfo().icon,
+        String moduleVersion="0.16.0-dashboard";
+        try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+        int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
+        catalog.dashboardHome("Y头条","模块 "+moduleVersion,icon,
             prefs==null?"等待 LSPosed 连接":"Hook 待验证",prefs!=null,"今日头条",installed+" · 候选适配 17.6.9",
             this::openHost,this::restartHost,this::exportZip,this::render);
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);addAppearance();button(root,"打开今日头条",this::openHost);catalog.finishCatalog();return;}
@@ -67,12 +70,34 @@ public final class SettingsActivity extends Activity {
         LinearLayout playback=catalog.pageGroup("playback","后台与系统媒体","保留原生场景、音频焦点及权限","play");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"background_avoid_technical_pause","官方后台可用时关闭技术性自动暂停（实验）");toggle(playback,"system_media","启用官方系统媒体连接（实验）");LinearLayout gestures=catalog.pageGroup("playback","手势与小窗","官方长按、半屏进度及小窗选项","tune");toggle(gestures,"gesture_speed","开启官方长按倍速手势");toggle(gestures,"gesture_half_progress","开启半屏进度手势");toggle(gestures,"window_all_pages","开放官方小窗页面配置（不绕过权限）");
         LinearLayout video=catalog.pageGroup("playback","播放行为","自动播放、默认倍速及相关推荐","play");toggle(video,"search_autoplay","禁止搜索视频自动播放");toggle(video,"video_no_auto_next","关闭官方自动播放下一条");toggle(video,"default_speed_enabled","默认倍速（传统播放器，实验）");input(video,"default_speed","输入 0.5–3，如 1.25");toggle(video,"video_related_live","隐藏视频相关推荐直播");
         LinearLayout reading=catalog.pageGroup("reading","文字选择","原生正文、评论及网页文本","text");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","评论／回复文字选择（原生绑定，实验）");toggle(reading,"search_web_select","搜索网页系统文字选择（实验）");LinearLayout related=catalog.pageGroup("reading","相关推荐","原生文章相关推荐容器","grid");toggle(related,"article_related","隐藏文章相关推荐（原生组件）");
-        LinearLayout debug=catalog.directGroup(2,"诊断状态");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"查看功能诊断状态（Root）",this::showDiagnosticStatus);button(debug,"查看自动扫描与清理发现",this::showScanEvidence);
-        LinearLayout tools=catalog.directGroup(3,"日志与报告");button(tools,"开始新的诊断测试",this::clearDiagnostics);button(tools,"导出配置诊断",this::export);button(tools,"导出完整诊断 ZIP",this::exportZip);
-        button(tools,"重试保存设置",this::save);
+        label(catalog.content(2),"展示最近的运行证据，不代表进程此刻仍在线。",12);
+        LinearLayout device=catalog.directGroup(2,"设备与模块");
+        line(device,"Root 权限","点击检测","status","",false,this::checkRootAccess);
+        line(device,"模块版本",moduleVersion,"file","",false,null);
+        line(device,"当前安装版本",installed,"status","",false,null);
+        LinearLayout evidence=catalog.directGroup(2,"客户端运行状态");
+        line(evidence,"功能检测详情","查看 Hook 注册、匹配和执行证据（Root）","grid","",false,this::showDiagnosticStatus);
+        line(evidence,"自动扫描与清理发现","查看已发现的原生模型与菜单记录","scan","",false,this::showScanEvidence);
+        LinearLayout debug=catalog.directGroup(2,"诊断设置");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");
+        line(catalog.directGroup(2,"诊断"),"导出诊断日志","用于核对运行和失效原因","file","",false,this::exportZip);
+        LinearLayout compatible=catalog.directGroup(3,"今日头条版本");line(compatible,"当前安装版本",installed,"file","",false,null);
+        line(compatible,"今日头条应用信息","系统应用管理","status","",false,this::openHostInfo);
+        LinearLayout backup=catalog.directGroup(3,"配置管理");
+        line(backup,"备份设置","","file","",false,()->chooseBackup(false));
+        line(backup,"恢复设置","导入前预览差异","refresh","",false,()->chooseBackup(true));
+        line(backup,"恢复默认设置","重置模块功能配置","refresh","",true,this::resetSettings);
+        LinearLayout tools=catalog.directGroup(3,"诊断工具");
+        line(tools,"导出诊断日志","ZIP · Hook 与运行日志","file","",false,this::exportZip);
+        line(tools,"导出配置诊断","","file","",false,this::export);
+        line(tools,"开始新的诊断测试","","refresh","",false,this::clearDiagnostics);
+        line(tools,"重试保存设置","","refresh","",false,this::save);
         addAppearance();
-        LinearLayout backup=catalog.directGroup(3,"配置管理");button(backup,"备份模块配置",()->chooseBackup(false));button(backup,"恢复模块配置",()->chooseBackup(true));button(backup,"恢复默认功能设置",this::resetSettings);
-        LinearLayout host=catalog.directGroup(3,"宿主应用");button(host,"打开今日头条",this::openHost);button(host,"今日头条应用信息",this::openHostInfo);button(host,"检测 Root 权限",this::checkRootAccess);button(host,"重启今日头条（Root）",this::restartHost);button(host,"隐藏／恢复模块桌面图标",this::launcherVisibility);button(host,"通知栏模块快捷入口",this::configureNotification);
+        LinearLayout entry=catalog.directGroup(3,"模块入口");
+        line(entry,"隐藏／恢复桌面图标","保留 LSPosed 设置入口","grid","",false,this::launcherVisibility);
+        line(entry,"通知栏快捷入口","按需启用，不额外启动常驻服务","settings","",false,this::configureNotification);
+        LinearLayout host=catalog.directGroup(3,"进程管理");
+        line(host,"打开今日头条","","play","",false,this::openHost);
+        line(host,"重新启动今日头条","需要 Root，不清除账号或缓存","refresh","",true,this::restartHost);
         catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
         catalog.bulkActions(content,List.of("live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products"));
         catalog.bulkActions(mine,List.of("mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet"));
@@ -86,6 +111,9 @@ public final class SettingsActivity extends Activity {
     @Override public void onBackPressed(){if(catalog==null||!catalog.back())super.onBackPressed();}
     @Override protected void onPause(){if(catalog!=null&&prefs!=null)catalog.flushDraft();super.onPause();}
     private void button(LinearLayout p,String text,Runnable action){catalog.action(p,text,action);}
+    private void line(LinearLayout p,String title,String summary,String icon,String value,boolean danger,Runnable action){
+        catalog.action(p,title,summary,icon,value,danger,action);
+    }
     private void toggle(LinearLayout parent,String key,String title){
         settingTitles.put(key,title);
         String detail=FeatureDescriptions.describe(key);
@@ -134,15 +162,15 @@ public final class SettingsActivity extends Activity {
         LinearLayout appearanceGroup=catalog.directGroup(3,"模块外观");
         String[] themes={"跟随系统","浅色","深色","纯黑"};
         int selected=Math.max(0,Math.min(3,appearance.getInt("ui_theme",0)));
-        button(appearanceGroup,"主题："+themes[selected],()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"主题",themes,selected,index->{
+        line(appearanceGroup,"主题","","display",themes[selected],false,()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"主题",themes,selected,index->{
             changeAppearance("ui_theme",index);return kotlin.Unit.INSTANCE;
         }));
         String[] densities={"标准","紧凑"};
         int density=appearance.getInt("ui_density",0)==1?1:0;
-        button(appearanceGroup,"界面密度："+densities[density],()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"界面密度",densities,density,index->{
+        line(appearanceGroup,"界面密度","","tune",densities[density],false,()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"界面密度",densities,density,index->{
             changeAppearance("ui_density",index);return kotlin.Unit.INSTANCE;
         }));
-        button(appearanceGroup,"主题颜色",()->com.yagay.xhongguo.ui.CommonPaletteEditor.choose(theme,"主题颜色",theme.getPaletteId(),index->{
+        line(appearanceGroup,"主题颜色","","display","",false,()->com.yagay.xhongguo.ui.CommonPaletteEditor.choose(theme,"主题颜色",theme.getPaletteId(),index->{
             if(index==com.yagay.xhongguo.ui.UiPalette.CUSTOM){
                 com.yagay.xhongguo.ui.CommonPaletteEditor.custom(theme,theme.getCustomRgb(),(rgb,done)->{
                     if(appearance.edit().putInt("ui_color",index).putInt("ui_custom_rgb",rgb).commit()){done.run();refreshAppearance();}
@@ -152,7 +180,7 @@ public final class SettingsActivity extends Activity {
             }else changeAppearance("ui_color",index);
             return kotlin.Unit.INSTANCE;
         }));
-        button(appearanceGroup,"恢复默认外观",()->{
+        line(appearanceGroup,"恢复默认外观","","refresh","",false,()->{
             if(appearance.edit().remove("ui_theme").remove("ui_density").remove("ui_color").remove("ui_custom_rgb").commit())refreshAppearance();
         });
     }

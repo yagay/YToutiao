@@ -1,1 +1,1 @@
-0.16.0 — Xhongguo dashboard, feature tree and shared row style
+0.16.0 — dashboard, status/tool layout and settings row density
