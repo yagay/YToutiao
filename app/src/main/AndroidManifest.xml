@@ -3,7 +3,10 @@
     <application android:name=".ToutiaoApp" android:label="YToutiao" android:description="@string/module_description" android:theme="@style/YCommonAppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
         <provider android:name=".ScanProvider" android:authorities="com.yagay.ytoutiao.scan" android:exported="true" android:grantUriPermissions="false"/>
         <activity android:name=".SettingsActivity" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/><category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/></intent-filter>
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="de.robv.android.xposed.category.MODULE_SETTINGS"/></intent-filter>
         </activity>
+        <activity-alias android:name=".LauncherAlias" android:targetActivity=".SettingsActivity" android:enabled="true" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity-alias>
     </application>
 </manifest>

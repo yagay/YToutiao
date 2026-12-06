@@ -27,10 +27,12 @@ public final class SettingsActivity extends Activity {
         appearance=getSharedPreferences("module_appearance",MODE_PRIVATE);
         theme=new com.yagay.xhongguo.ui.UiTheme(this,appearance,null,false);
         theme.window(getWindow());
+        Set<String> capabilities=new LinkedHashSet<>(Arrays.asList(Rules.FLAGS));capabilities.addAll(Rules.TEXT_KEYS);
         catalog=new com.yagay.xhongguo.ui.CommonCatalogHost(this,theme,getSharedPreferences("common_catalog_ui",MODE_PRIVATE),
-            new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools});
-        root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();
-        catalog.homeHeader("YToutiao · Y头条","0.14.0-common-tools · 今日头条 17.6.9 候选适配");
+            new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools},
+            "enabled",com.yagay.common.ModuleCapabilities.only(capabilities),new String[]{"首页","功能","状态","工具"});
+        root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
+        catalog.homeHeader("YToutiao · Y头条","0.15.0-neutral-common · 今日头条 17.6.9 候选适配");
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);addAppearance();button(root,"打开今日头条",this::openHost);catalog.finishCatalog();return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
@@ -60,7 +62,7 @@ public final class SettingsActivity extends Activity {
         button(tools,"重试保存设置",this::save);
         addAppearance();
         LinearLayout backup=catalog.group(3,"配置管理");button(backup,"备份模块配置",()->chooseBackup(false));button(backup,"恢复模块配置",()->chooseBackup(true));button(backup,"恢复默认功能设置",this::resetSettings);
-        LinearLayout host=catalog.group(3,"宿主应用");button(host,"打开今日头条",this::openHost);button(host,"今日头条应用信息",this::openHostInfo);
+        LinearLayout host=catalog.group(3,"宿主应用");button(host,"打开今日头条",this::openHost);button(host,"今日头条应用信息",this::openHostInfo);button(host,"隐藏／恢复模块桌面图标",this::launcherVisibility);
         catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
         catalog.bulkActions(content,List.of("live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products"));
         catalog.bulkActions(mine,List.of("mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet"));
@@ -82,7 +84,7 @@ public final class SettingsActivity extends Activity {
             if(key.equals("default_speed")&&!Float.isFinite(PlaybackPolicy.speed(raw)))throw new IllegalArgumentException("倍速必须为 0.5–3");
             if(key.equals("search_selectors")&&Rules.lines(raw).size()!=WebEnhancements.rules(raw).size())throw new IllegalArgumentException("选择器不支持或超过30条");
             return raw;
-        }));
+        },key.equals("default_speed")?"默认倍速值":hint));
         if(!Objects.equals(stored,initial))catalog.markUnsaved(key);
     }
     private void save(){if(restoringSettings)return;try{
@@ -132,12 +134,26 @@ public final class SettingsActivity extends Activity {
         catalog.select(3);
     }
     private void openHost(){
-        try{Intent intent=getPackageManager().getLaunchIntentForPackage(ScanTransport.HOST);if(intent==null)throw new IllegalStateException();startActivity(intent);}
-        catch(Exception e){Toast.makeText(this,"未找到今日头条",Toast.LENGTH_SHORT).show();}
+        if(!com.yagay.common.CommonModuleActions.launch(this,ScanTransport.HOST))Toast.makeText(this,"未找到今日头条",Toast.LENGTH_SHORT).show();
     }
     private void openHostInfo(){
-        try{startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+ScanTransport.HOST)));}
-        catch(Exception e){Toast.makeText(this,"无法打开应用信息",Toast.LENGTH_SHORT).show();}
+        if(!com.yagay.common.CommonModuleActions.appInfo(this,ScanTransport.HOST))Toast.makeText(this,"无法打开应用信息",Toast.LENGTH_SHORT).show();
+    }
+    private void launcherVisibility(){
+        ComponentName alias=new ComponentName(this,getPackageName()+".LauncherAlias");
+        boolean visible=getPackageManager().getComponentEnabledSetting(alias)!=android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+        if(!visible){
+            if(com.yagay.common.CommonModuleActions.launcherAlias(this,alias,true,true))Toast.makeText(this,"桌面图标已恢复",Toast.LENGTH_SHORT).show();
+            else Toast.makeText(this,"恢复失败",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("隐藏模块桌面图标")
+            .setMessage("只隐藏 YToutiao 自身桌面图标，不隐藏今日头条。请先确认可以通过 LSPosed 管理器打开模块设置。")
+            .setNegativeButton("取消",null).setPositiveButton("确认隐藏",(dialog,w)->{
+                if(ToutiaoApp.service==null){Toast.makeText(this,"框架未连接，不允许隐藏",Toast.LENGTH_LONG).show();return;}
+                boolean ok=com.yagay.common.CommonModuleActions.launcherAlias(this,alias,false,true);
+                Toast.makeText(this,ok?"桌面图标已隐藏，可通过 LSPosed 打开设置":"隐藏失败",Toast.LENGTH_LONG).show();
+            }).show();
     }
     private static final int BACKUP_EXPORT=78,BACKUP_IMPORT=79;
     private void chooseBackup(boolean restore){
@@ -335,10 +351,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.14.0-common-tools\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.15.0-neutral-common\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.14.0-common-tools\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.15.0-neutral-common\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }

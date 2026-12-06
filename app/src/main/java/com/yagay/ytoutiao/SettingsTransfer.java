@@ -7,11 +7,23 @@ import java.util.*;
 final class SettingsTransfer {
     static final int LIMIT=64*1024;
     static final Set<String> FLAGS=Set.of(Rules.FLAGS);
-    static Map<String,Object> defaults(){
-        Map<String,Object> result=new LinkedHashMap<>();
-        for(String k:Rules.FLAGS)result.put(k,Rules.defaultFlag(k));
-        for(String k:Rules.TEXT_KEYS)result.put(k,Rules.defaultText(k));return result;
+    private static final com.yagay.common.CommonSettingSchema SCHEMA=schema();
+    private static com.yagay.common.CommonSettingSchema schema(){
+        List<com.yagay.common.CommonSettingSchema.Spec> specs=new ArrayList<>();
+        for(String key:Rules.FLAGS)specs.add(new com.yagay.common.CommonSettingSchema.Spec(key,com.yagay.common.CommonSettingSchema.Type.BOOLEAN,Rules.defaultFlag(key),v->true));
+        for(String key:Rules.TEXT_KEYS)specs.add(new com.yagay.common.CommonSettingSchema.Spec(key,com.yagay.common.CommonSettingSchema.Type.STRING,Rules.defaultText(key),v->validText(key,(String)v)));
+        return new com.yagay.common.CommonSettingSchema(specs);
     }
+    private static boolean validText(String key,String s){
+        if(s.length()>16384)return false;
+        if(key.equals("default_speed"))return Float.isFinite(PlaybackPolicy.speed(s));
+        if(key.equals("search_selectors"))return Rules.lines(s).size()==WebEnhancements.rules(s).size();
+        if(Set.of("tabs","channels","channel_order").contains(key)){
+            Set<String> ids=Rules.lines(s);return ids.size()<=256&&ids.stream().allMatch(ScanInventory::validId);
+        }
+        return true;
+    }
+    static Map<String,Object> defaults(){return SCHEMA.defaults();}
     static String encode(Map<String,Object> values)throws Exception{
         return new JSONObject().put("schema",1).put("app","YToutiao").put("settings",new JSONObject(validate(values))).toString(2);
     }
@@ -24,25 +36,8 @@ final class SettingsTransfer {
         return validate(values);
     }
     static Map<String,Object> validate(Map<String,Object> source){
-        Map<String,Object> result=new LinkedHashMap<>();
-        for(var e:source.entrySet()){
-            String key=e.getKey();Object value=e.getValue();
-            if(FLAGS.contains(key)){
-                if(!(value instanceof Boolean))throw new IllegalArgumentException("无效开关："+key);
-                result.put(key,value);
-            }else if(Rules.TEXT_KEYS.contains(key)){
-                if(!(value instanceof String s)||s.length()>16384)throw new IllegalArgumentException("无效文本："+key);
-                if(key.equals("default_speed")){
-                    if(s.isBlank())s="1.0";
-                    if(!Float.isFinite(PlaybackPolicy.speed(s)))throw new IllegalArgumentException("倍速必须为 0.5–3");
-                }
-                if(key.equals("search_selectors")&&Rules.lines(s).size()!=WebEnhancements.rules(s).size())throw new IllegalArgumentException("无效网页选择器");
-                if(Set.of("tabs","channels","channel_order").contains(key)){
-                    Set<String> ids=Rules.lines(s);if(ids.size()>256||ids.stream().anyMatch(id->!ScanInventory.validId(id)))throw new IllegalArgumentException("无效导航或频道 ID");
-                }
-                result.put(key,s);
-            }
-        }
-        return result;
+        Map<String,Object> input=new LinkedHashMap<>(source);
+        if(input.get("default_speed") instanceof String s&&s.isBlank())input.put("default_speed","1.0");
+        return SCHEMA.validate(input);
     }
 }

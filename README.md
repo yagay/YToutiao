@@ -38,3 +38,6 @@ Automatic official navigation/channel inventory before filtering; official title
 
 ## 0.14.0-common-tools
 Xhongguo-style module appearance (system/light/dark/black, density, palette/custom RGB), default-on independent ad cleanup master, allowlisted portable settings backup/restore/reset, host launch and app-info tools. Shared UI editors, palette and SAF BackupTransport are reused. Appearance remains device-local. No new speculative player hooks.
+
+## 0.15.0-neutral-common
+Uses YCommon 0.2.0 neutral base: explicit settings capabilities, host-supplied labels/keys, shared typed schema, shared native list filtering/sorting, common module actions. Optional launcher alias visibility retains direct LSPosed settings Activity; hiding requires framework connection and user confirmation.
