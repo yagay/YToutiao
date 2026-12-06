@@ -35,7 +35,7 @@ final class ScanInventory {
         // Only keep absent entries when a configured rule might have removed them.
         for(Entry e:old.values())if(next.size()<NAV_LIMIT&&hidden.contains(e.id())&&!next.containsKey(e.id()))
             next.put(e.id(),new Entry(e.id(),e.title(),e.protectedEntry(),true));
-        if(!old.equals(next)){old.clear();old.putAll(next);changed();}
+        if(!new ArrayList<>(old.values()).equals(new ArrayList<>(next.values()))){old.clear();old.putAll(next);changed();}
     }
     synchronized void title(String group,String id,String name){
         if(!validId(id))return;
@@ -45,10 +45,11 @@ final class ScanInventory {
         if(label.equals(e.title()))return;
         map.put(id,new Entry(id,label,e.protectedEntry(),e.historical()));changed();
     }
-    synchronized void observed(String key){
-        if(!FLAGS.contains(key))return;
+    synchronized void observed(String key){observed(key,1);}
+    synchronized void observed(String key,long amount){
+        if(!FLAGS.contains(key)||amount<=0)return;
         if(features.size()<FEATURE_LIMIT||features.containsKey(key)){
-            features.merge(key,1L,(a,b)->a==Long.MAX_VALUE?a:a+b);changed();
+            features.merge(key,amount,(a,b)->a>Long.MAX_VALUE-b?Long.MAX_VALUE:a+b);changed();
         }
     }
     synchronized void model(String name,Rules.Item item){
@@ -71,6 +72,13 @@ final class ScanInventory {
     synchronized List<Model> models(){return List.copyOf(models.values());}
     synchronized Map<String,Long> features(){return Map.copyOf(features);}
     synchronized int dropped(){return dropped;}
+    synchronized String diagnosticReport(){
+        StringBuilder b=new StringBuilder("\n[automatic discovery: observations, not effects]\n");
+        b.append("tabs=").append(tabs.size()).append(" channels=").append(channels.size()).append(" dropped_model_samples=").append(dropped).append('\n');
+        features.forEach((k,v)->b.append(k).append(" observations=").append(v).append('\n'));
+        for(Model model:models.values())b.append(model.type()).append(" roles=").append(model.roles()).append(" samples=").append(model.count()).append('\n');
+        return b.toString();
+    }
     synchronized void restore(List<Entry> tabList,List<Entry> channelList,Set<String> hiddenTabs,Set<String> hiddenChannels){
         restoreGroup(tabs,tabList,hiddenTabs);restoreGroup(channels,channelList,hiddenChannels);
     }

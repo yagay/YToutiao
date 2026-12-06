@@ -21,6 +21,7 @@ final class ScanTransport {
         PackageInfo info=c.getPackageManager().getPackageInfo(HOST,0);return new long[]{info.getLongVersionCode(),info.lastUpdateTime};
     }
     static String encode(ScanInventory inv,long[] identity)throws JSONException{
+        synchronized(inv){
         JSONObject o=new JSONObject().put("schema",1).put("package",HOST).put("version",identity[0]).put("hostUpdate",identity[1]).put("time",inv.updated()).put("dropped",inv.dropped());
         for(String group:List.of("tabs","channels")){
             JSONArray arr=new JSONArray();for(var e:inv.entries(group))arr.put(new JSONObject().put("id",e.id()).put("title",e.title()).put("protected",e.protectedEntry()).put("historical",e.historical()));o.put(group,arr);
@@ -28,6 +29,7 @@ final class ScanTransport {
         o.put("features",new JSONObject(inv.features()));JSONArray models=new JSONArray();
         for(var m:inv.models())models.put(new JSONObject().put("type",m.type()).put("roles",new JSONArray(m.roles())).put("count",m.count()));
         o.put("models",models);return o.toString();
+        }
     }
     static Snapshot decode(String text,long[] identity)throws Exception{
         if(text==null||text.length()>LIMIT||text.getBytes(StandardCharsets.UTF_8).length>LIMIT)throw new IOException("invalid snapshot size");

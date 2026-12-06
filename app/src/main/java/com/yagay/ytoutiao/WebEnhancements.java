@@ -13,14 +13,16 @@ final class WebEnhancements {
     private final Predicate<String> enabled;
     private final Function<String,String> value;
     private final BiConsumer<String,String> event;
+    private final LongConsumer scanAds;
+    private static final String MARKERS="[data-is-ad=\"1\"],[data-is-ad=\"true\"]";
     private final WeakHashMap<WebView,State> states=new WeakHashMap<>();
     private static final String SEARCH_STYLE="ytoutiao-search-css-v1",ARTICLE_STYLE="ytoutiao-article-css-v1";
     private static final class State {
         final boolean search; long last; int generation; String url;
         State(boolean search){this.search=search;}
     }
-    WebEnhancements(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event){
-        this.enabled=enabled;this.value=value;this.event=event;
+    WebEnhancements(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event,LongConsumer scanAds){
+        this.enabled=enabled;this.value=value;this.event=event;this.scanAds=scanAds;
     }
     static boolean searchPage(String url){
         if(url==null)return false;
@@ -55,7 +57,8 @@ final class WebEnhancements {
     private State state(WebView view,boolean search){State s=states.get(view);if(s==null||s.search!=search){s=new State(search);states.put(view,s);}return s;}
     void navigate(WebView view,boolean search){
         if(!main()){view.post(()->navigate(view,search));return;}
-        if(!active(search)&&!states.containsKey(view))return;
+        if(search&&!searchPage(view.getUrl())&&!states.containsKey(view))return;
+        if(!search&&!active(false)&&!states.containsKey(view))return;
         State s=state(view,search);int token=++s.generation;s.last=0;s.url=view.getUrl();
         // Bounded retries after navigation; draw callbacks handle the case of slow network.
         for(long delay:new long[]{200,800,1800}){
@@ -63,11 +66,12 @@ final class WebEnhancements {
         }
     }
     void draw(WebView view,boolean search){
-        if(!main()||(!active(search)&&!states.containsKey(view)))return;
+        if(!main()||(!search&&!active(false)&&!states.containsKey(view)))return;
+        if(search&&!searchPage(view.getUrl()))return;
         State s=state(view,search);long now=SystemClock.uptimeMillis();
         String current=view.getUrl();
         if(!Objects.equals(s.url,current)){s.url=current;s.generation++;s.last=0;}
-        if(now-s.last<2500)return;
+        if(now-s.last<(active(search)?2500:10000))return;
         s.last=now;int token=s.generation;view.post(()->{if(states.get(view)==s&&s.generation==token)apply(view,s);});
     }
     void detach(WebView view){
@@ -97,6 +101,15 @@ final class WebEnhancements {
                 "if(!document.querySelector('article.mc-article,article#mc-article'))return -1;";
             String js="(function(){try{"+guard+"const id="+qId+",css="+qCss+",selector="+qSelector+";let node=document.getElementById(id);if(!css){if(node)node.remove();return 0;}if(!node){node=document.createElement('style');node.id=id;(document.head||document.documentElement).appendChild(node);}if(node.textContent!==css)node.textContent=css;return selector?document.querySelectorAll(selector).length:0;}catch(e){return -2;}})()";
             int generation=s.generation;String capturedUrl=url;
+            // Only count explicit positive ad attributes, never extract page text or arbitrary DOM identifiers.
+            if(s.search){
+                String scan="(function(){try{"+guard+"return Math.min(10000,document.querySelectorAll("+JSONObject.quote(MARKERS)+").length);}catch(e){return -2;}})()";
+                w.evaluateJavascript(scan,result->{
+                    if(states.get(w)==s&&s.generation==generation&&Objects.equals(capturedUrl,w.getUrl())&&result!=null&&result.matches("[0-9]{1,5}")){
+                        long n=Long.parseLong(result);if(n>0)scanAds.accept(n);
+                    }
+                });
+            }
             w.evaluateJavascript(js,result->{
                 if(states.get(w)!=s||s.generation!=generation||!Objects.equals(capturedUrl,w.getUrl())||!active(s.search))return;
                 if(result!=null&&result.matches("[0-9]{1,7}")){

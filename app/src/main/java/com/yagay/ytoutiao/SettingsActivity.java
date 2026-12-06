@@ -117,7 +117,7 @@ public final class SettingsActivity extends Activity {
                     try{long[] id=ScanTransport.identity(this);if(scanSnapshot.version()!=id[0]||scanSnapshot.hostUpdate()!=id[1])scanSnapshot=null;}catch(Exception e){scanSnapshot=null;}
                 }
                 if(scanStatus!=null)scanStatus.setText(scanSnapshot==null?"未收到扫描结果。打开头条首页和频道；若仍未收到，可读取 Root 缓存。":
-                    "底部 "+scanSnapshot.tabs().size()+" 项 · 频道 "+scanSnapshot.channels().size()+" 项\n最近扫描："+new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new java.util.Date(scanSnapshot.time())));
+                    "底部 "+scanSnapshot.tabs().size()+" 项 · 频道 "+scanSnapshot.channels().size()+" 项\n缓存更新时间："+new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new java.util.Date(scanSnapshot.time())));
                 if(root&&result==null)Toast.makeText(this,"读取扫描缓存失败："+failure,Toast.LENGTH_LONG).show();
                 if(done!=null)done.run();
             });
@@ -174,7 +174,7 @@ public final class SettingsActivity extends Activity {
     private void showScanEvidence(){
         readScan(false,()->{
             if(scanSnapshot==null){Toast.makeText(this,"尚无自动扫描快照",Toast.LENGTH_LONG).show();return;}
-            StringBuilder b=new StringBuilder("原生容器/列表发现次数（不是清理成功次数）\n");
+            StringBuilder b=new StringBuilder("原生容器/列表及明确网页广告标记发现次数（不是清理成功次数，重复扫描可能重复计数）\n");
             scanSnapshot.features().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e->b.append(e.getKey()).append(" · ").append(e.getValue()).append('\n'));
             b.append("\n已识别/未知内容模型（未知模型只记录，不自动删除）\n");
             for(String m:scanSnapshot.models())b.append(m).append('\n');b.append("超过容量的模型：").append(scanSnapshot.dropped());

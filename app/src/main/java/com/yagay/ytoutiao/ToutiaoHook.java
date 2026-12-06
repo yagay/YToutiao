@@ -45,7 +45,7 @@ public final class ToutiaoHook extends XposedModule {
     private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
     private final Handler main=new Handler(Looper.getMainLooper());
-    private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event);
+    private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event,n->scanInventory.observed("search_web_ads",n));
     private final CommentSelection commentSelection=new CommentSelection(this::enabled,this::event);
     private final Map<String,Method> resolutions=new ConcurrentHashMap<>();
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
@@ -173,7 +173,7 @@ public final class ToutiaoHook extends XposedModule {
         for(String key:Rules.FLAGS)configuration.put(key,flag(key));
         var registry=engine.snapshots();String registrationSummary=engine.summary(),physicalSummary=dispatch.summary();
         diagnostics.syncRegistry(registry);
-        return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary);
+        return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary)+scanInventory.diagnosticReport();
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
         String key(){return owner+"#"+name+Arrays.toString(params);}

@@ -31,6 +31,18 @@ public class ScanInventoryTest {
         i.list("tabs",List.of(new ScanInventory.Entry("video","",false,false)),Set.of());
         assertEquals("视频",i.entries("tabs").get(0).title());
     }
+    @Test public void nativeOrderChangesEvenWhenIdsAndTitlesAreUnchanged(){
+        ScanInventory i=new ScanInventory();
+        var a=new ScanInventory.Entry("a","A",false,false);var b=new ScanInventory.Entry("b","B",false,false);
+        i.list("channels",List.of(a,b),Set.of());i.list("channels",List.of(b,a),Set.of());
+        assertEquals(List.of(b,a),i.entries("channels"));
+    }
+    @Test public void inventoryDiagnosticsDoNotContainNavigationLabels(){
+        ScanInventory i=new ScanInventory();
+        i.list("tabs",List.of(new ScanInventory.Entry("a","PrivateLabel",false,false)),Set.of());
+        i.observed("search_web_ads",3);
+        assertFalse(i.diagnosticReport().contains("PrivateLabel"));assertTrue(i.diagnosticReport().contains("search_web_ads observations=3"));
+    }
     @Test public void invalidListDoesNotEraseKnownCatalog(){
         ScanInventory i=new ScanInventory();i.list("channels",List.of(new ScanInventory.Entry("recommend","推荐",true,false)),Set.of());
         i.list("channels",List.of(new ScanInventory.Entry("bad id","",false,false)),Set.of());assertEquals("recommend",i.entries("channels").get(0).id());
