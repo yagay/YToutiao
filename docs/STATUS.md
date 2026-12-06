@@ -40,3 +40,5 @@ Xhongguo-inspired settings catalog on YCommon 0.1.30. Five categories with dedic
 
 ## 0.13.0 automatic discovery
 Navigation and channels use official lists; name fallback is ID only. Module provider accepts only official host UID in the same user, write-only, size/version validated; Android package visibility may require Root fallback. Known card roles and native container observations are automatic; new unknown types remain unclassified. No content or author data in inventory. Existing feature preference keys retained. Device validation required.
+
+Follow-up: actual APK declares ArticleMainActivity.doOnResume (not onResume); provider title observations can precede the ID list, and cached hidden entries can merge after early native observations. MinePageTopContainerView typed child setters are resolved by unique verified View parameter, including old/new banner and loop display; unknown types are not hooked. Provider delivery retries after a bounded backoff. Classification no longer treats an author's live room as proof the current article is a live card.

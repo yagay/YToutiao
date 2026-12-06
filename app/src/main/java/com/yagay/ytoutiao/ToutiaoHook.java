@@ -42,7 +42,7 @@ public final class ToutiaoHook extends XposedModule {
     private final Set<Method> attemptedResponseGetters=new HashSet<>();
     private volatile String currentTab="";
     private final ScanInventory scanInventory=new ScanInventory();
-    private final ScanTransport scanTransport=new ScanTransport(scanInventory);
+    private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event);
@@ -154,7 +154,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installScanContext(){
         // Only capture the official main Activity context, without global Application hooks or hidden APIs.
-        register("scan:context",new Spec(MAIN,"onResume",void.class),null,(c,r)->{
+        register("scan:context",new Spec(MAIN,"doOnResume",void.class),null,(c,r)->{
             if(c.getThisObject() instanceof Activity a)attachScan(a);return r;
         });
     }
@@ -307,11 +307,8 @@ public final class ToutiaoHook extends XposedModule {
                 },new FailureFuse(3),failed));
                 diagnostics.registered(routeId,m.toGenericString(),repairing);responseGetters.add(m);return lease::unhook;
             },false);
-            if(engine.snapshots().stream().noneMatch(s->s.key().equals(routeId)&&s.phase().name().equals("ACTIVE"))){
-                // Registration may be internally failed; only the actual factory success is authoritative below.
-                if(!responseGetters.contains(m))return false;
-            }
-            event("video:response-registered",m.getDeclaringClass().getName());return responseGetters.contains(m);
+            if(!responseGetters.contains(m))return false;
+            event("video:response-registered",m.getDeclaringClass().getName());return true;
         }catch(Exception|LinkageError ex){diagnostics.missing(id,ex);event("video:response-unmatched",ex.getClass().getSimpleName());return false;}
     }
     private void scheduleSemanticRoutes(){
@@ -359,16 +356,34 @@ public final class ToutiaoHook extends XposedModule {
         mine("mine_brand",brand,"bindView","X.QN5","X.UIS","com.bytedance.minepage.v2.brand_ad.MineTabTopBrandEventCallback","kotlin.jvm.functions.Function0","com.ss.android.profile.view.ProfileHeaderViewPager","android.view.ViewGroup");
         mine("mine_brand",brand,"onVisible","java.lang.String");
         mine("mine_brand",brand,"expandWithAnim","java.lang.String");
+        // Discover typed child setters from the official personal-page container, not generic view names/text.
         String top=p+"MinePageTopContainerView";
-        for(String[] target:new String[][]{
-            {"mine_playlet","setPlayletAlbumBanner",p+"PlayletAlbumMinePageBanner"},
-            {"mine_mall","setLiveStoryContainerView","com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView"},
-            {"mine_mall","setMallContainerView",p+"MineMallContainerView"},
-            {"mine_ai","setAiContainerView",p+"MineAiContainerView"},
-            {"mine_audio","setAudioContainerView",p+"AudioProfileCardView"}}){
-            String key=target[0];
-            register(key+":"+target[1],new Spec(top,target[1],void.class,target[2]),null,(c,r)->{if(c.getArg(0) instanceof View v)mineVisibility(key,v);return r;});
-        }
+        Map<String,String> typed=Map.ofEntries(
+            Map.entry(p+"PlayletAlbumMinePageBanner","mine_playlet"),
+            Map.entry("com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView","mine_mall"),
+            Map.entry(p+"MineMallContainerView","mine_mall"),
+            Map.entry(p+"MinePageMallLoopDisplayView","mine_mall"),
+            Map.entry(p+"MineAiContainerView","mine_ai"),
+            Map.entry(p+"AudioProfileCardView","mine_audio"),
+            Map.entry(p+"MinePageBannerView","mine_banner"),
+            Map.entry(p+"operation.MinePageAutoBanner","mine_banner"));
+        try{
+            Class<?> owner=Class.forName(top,false,loader);
+            Map<String,List<Method>> candidates=new LinkedHashMap<>();
+            for(Method m:owner.getDeclaredMethods()){
+                if(Modifier.isStatic(m.getModifiers())||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||m.getReturnType()!=void.class||m.getParameterCount()!=1)continue;
+                Class<?> param=m.getParameterTypes()[0];
+                if(View.class.isAssignableFrom(param)&&typed.containsKey(param.getName())&&m.getName().startsWith("set"))candidates.computeIfAbsent(param.getName(),k->new ArrayList<>()).add(m);
+            }
+            for(var entry:typed.entrySet()){
+                List<Method> matches=candidates.getOrDefault(entry.getKey(),List.of());String key=entry.getValue();
+                if(matches.size()!=1){event("mine:typed-scan","candidates="+matches.size());continue;}
+                Method m=matches.get(0);
+                register(key+":"+m.getName(),new Spec(top,m.getName(),void.class,entry.getKey()),null,(c,r)->{
+                    if(c.getArg(0) instanceof View v)mineVisibility(key,v);return r;
+                });
+            }
+        }catch(Exception|LinkageError e){event("mine:typed-scan-error",e.getClass().getSimpleName());}
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{

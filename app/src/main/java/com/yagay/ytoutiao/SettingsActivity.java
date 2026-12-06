@@ -101,7 +101,13 @@ public final class SettingsActivity extends Activity {
                 long[] identity=ScanTransport.identity(this);
                 String raw=root?RootLog.scan(hostDataDir()):ScanTransport.read(ScanTransport.file(this));
                 next=ScanTransport.decode(raw,identity);
-                if(root)ScanTransport.write(ScanTransport.file(this),raw);
+                if(root){
+                    // A stale Root fallback must not overwrite a newer provider-delivered snapshot.
+                    synchronized(ScanProvider.class){
+                        ScanTransport.Snapshot old=null;try{old=ScanTransport.decode(ScanTransport.read(ScanTransport.file(this)),identity);}catch(Exception ignored){}
+                        if(old==null||next.time()>=old.time())ScanTransport.write(ScanTransport.file(this),raw);else next=old;
+                    }
+                }
             }catch(Exception e){error=e.getClass().getSimpleName();}
             ScanTransport.Snapshot result=next;String failure=error;
             runOnUiThread(()->{
@@ -168,7 +174,7 @@ public final class SettingsActivity extends Activity {
     private void showScanEvidence(){
         readScan(false,()->{
             if(scanSnapshot==null){Toast.makeText(this,"尚无自动扫描快照",Toast.LENGTH_LONG).show();return;}
-            StringBuilder b=new StringBuilder("实际发现次数（不是清理成功次数）\n");
+            StringBuilder b=new StringBuilder("原生容器/列表发现次数（不是清理成功次数）\n");
             scanSnapshot.features().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e->b.append(e.getKey()).append(" · ").append(e.getValue()).append('\n'));
             b.append("\n已识别/未知内容模型（未知模型只记录，不自动删除）\n");
             for(String m:scanSnapshot.models())b.append(m).append('\n');b.append("超过容量的模型：").append(scanSnapshot.dropped());

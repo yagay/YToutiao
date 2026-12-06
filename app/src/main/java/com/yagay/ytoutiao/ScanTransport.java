@@ -70,8 +70,10 @@ final class ScanTransport {
     private final ScanInventory inventory;
     private volatile Context context;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"YToutiao-scan");t.setDaemon(true);return t;});
-    private long published=-1;private long[] hostIdentity;private boolean initialised;
-    ScanTransport(ScanInventory inv){inventory=inv;}
+    private long persisted=-1,published=-1,lastAttempt;private long[] hostIdentity;private boolean initialised;
+    private final java.util.function.Function<String,Set<String>> hidden;
+    private String lastJson;
+    ScanTransport(ScanInventory inv,java.util.function.Function<String,Set<String>> hidden){inventory=inv;this.hidden=hidden;}
     synchronized void attach(Context c){
         if(c==null||context!=null)return;Context app=c.getApplicationContext();context=app==null?c:app;
         worker.scheduleWithFixedDelay(this::publish,0,2,TimeUnit.SECONDS);
@@ -81,19 +83,23 @@ final class ScanTransport {
         try{
             if(!initialised){
                 hostIdentity=identity(c);initialised=true;
-                try{Snapshot old=decode(read(file(c)),hostIdentity);inventory.restore(old.tabs(),old.channels());}catch(Exception ignored){}
+                try{Snapshot old=decode(read(file(c)),hostIdentity);inventory.restore(old.tabs(),old.channels(),hidden.apply("tabs"),hidden.apply("channels"));}catch(Exception ignored){}
             }
-            long rev=inventory.revision();if(rev==0||rev==published)return;
-            String json=encode(inventory,hostIdentity);
-            write(file(c),json);
+            long rev=inventory.revision();if(rev==0)return;
+            if(rev!=persisted){
+                lastJson=encode(inventory,hostIdentity);write(file(c),lastJson);persisted=rev;
+            }
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(lastJson==null||rev==published||now-lastAttempt<2000)return;
+            lastAttempt=now;
             try{
-                Bundle args=new Bundle();args.putString("snapshot",json);
+                Bundle args=new Bundle();args.putString("snapshot",lastJson);
                 Bundle result=c.getContentResolver().call(Uri.parse("content://"+AUTHORITY),"publish",null,args);
                 if(result==null||!result.getBoolean("accepted"))throw new IOException("provider unavailable");
                 published=rev;
             }catch(Exception|LinkageError e){
                 // File is still available for explicit Root fallback. Do not spam Binder on every callback.
-                published=rev;
+                lastAttempt=now+28000;
                 android.util.Log.i("YToutiao","Scan provider unavailable: "+e.getClass().getSimpleName());
             }
         }catch(Exception|LinkageError e){android.util.Log.w("YToutiao","Scan checkpoint failed: "+e.getClass().getSimpleName());}

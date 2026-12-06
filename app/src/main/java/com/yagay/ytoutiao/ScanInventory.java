@@ -10,10 +10,14 @@ final class ScanInventory {
     private final LinkedHashMap<String,Entry> tabs=new LinkedHashMap<>(),channels=new LinkedHashMap<>();
     private final LinkedHashMap<String,Model> models=new LinkedHashMap<>();
     private final LinkedHashMap<String,Long> features=new LinkedHashMap<>();
+    private static final Set<String> FLAGS=Set.of(Rules.FLAGS);
+    private final LinkedHashMap<String,String> pendingTitles=new LinkedHashMap<>();
     private long revision,updated;
     private int dropped;
     private static String clean(String s,int max){
-        if(s==null)return "";return s.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]"," ").trim().substring(0,Math.min(s.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]"," ").trim().length(),max));
+        if(s==null)return "";
+        String safe=s.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]"," ").trim();
+        return safe.substring(0,Math.min(safe.length(),max));
     }
     static boolean validId(String id){return id!=null&&id.matches("[A-Za-z0-9_.:-]{1,120}");}
     private void changed(){revision++;updated=System.currentTimeMillis();}
@@ -24,6 +28,7 @@ final class ScanInventory {
         var old=nav(group);var next=new LinkedHashMap<String,Entry>();
         for(Entry e:incoming){
             Entry previous=old.get(e.id());String title=clean(e.title(),100);
+            if(title.isBlank()&&group.equals("tabs"))title=pendingTitles.getOrDefault(e.id(),"");
             if(title.isBlank()&&previous!=null)title=previous.title();
             next.putIfAbsent(e.id(),new Entry(e.id(),title,e.protectedEntry(),false));
         }
@@ -35,11 +40,13 @@ final class ScanInventory {
     synchronized void title(String group,String id,String name){
         if(!validId(id))return;
         var map=nav(group);Entry e=map.get(id);String label=clean(name,100);
-        if(e==null||label.isBlank()||label.equals(e.title()))return;
+        if(label.isBlank())return;
+        if(e==null){if(group.equals("tabs")&&(pendingTitles.size()<NAV_LIMIT||pendingTitles.containsKey(id)))pendingTitles.put(id,label);return;}
+        if(label.equals(e.title()))return;
         map.put(id,new Entry(id,label,e.protectedEntry(),e.historical()));changed();
     }
     synchronized void observed(String key){
-        if(!Set.of(Rules.FLAGS).contains(key))return;
+        if(!FLAGS.contains(key))return;
         if(features.size()<FEATURE_LIMIT||features.containsKey(key)){
             features.merge(key,1L,(a,b)->a==Long.MAX_VALUE?a:a+b);changed();
         }
@@ -53,7 +60,7 @@ final class ScanInventory {
             if(roles.isEmpty())roles.add("recognized_other");
         }else roles.add("unknown");
         Model previous=models.get(name);
-        if(previous==null&&models.size()>=MODEL_LIMIT){if(dropped<Integer.MAX_VALUE)dropped++;return;}
+        if(previous==null&&models.size()>=MODEL_LIMIT){if(dropped<Integer.MAX_VALUE){dropped++;changed();}return;}
         if(previous!=null){roles.addAll(previous.roles());models.put(name,new Model(name,Set.copyOf(roles),previous.count()==Long.MAX_VALUE?Long.MAX_VALUE:previous.count()+1));}
         else models.put(name,new Model(name,Set.copyOf(roles),1));
         changed();
@@ -64,11 +71,17 @@ final class ScanInventory {
     synchronized List<Model> models(){return List.copyOf(models.values());}
     synchronized Map<String,Long> features(){return Map.copyOf(features);}
     synchronized int dropped(){return dropped;}
-    synchronized void restore(List<Entry> tabList,List<Entry> channelList){
-        if(revision!=0)return;
-        // Reload only cached navigation, not previous session's observation counters.
-        for(Entry e:tabList)if(validId(e.id())&&tabs.size()<NAV_LIMIT)tabs.put(e.id(),new Entry(e.id(),clean(e.title(),100),e.protectedEntry(),true));
-        for(Entry e:channelList)if(validId(e.id())&&channels.size()<NAV_LIMIT)channels.put(e.id(),new Entry(e.id(),clean(e.title(),100),e.protectedEntry(),true));
-        if(!tabs.isEmpty()||!channels.isEmpty())changed();
+    synchronized void restore(List<Entry> tabList,List<Entry> channelList,Set<String> hiddenTabs,Set<String> hiddenChannels){
+        restoreGroup(tabs,tabList,hiddenTabs);restoreGroup(channels,channelList,hiddenChannels);
+    }
+    private void restoreGroup(LinkedHashMap<String,Entry> target,List<Entry> old,Set<String> hidden){
+        boolean empty=target.isEmpty(),modified=false;
+        for(Entry e:old){
+            if(!validId(e.id()))continue;
+            Entry existing=target.get(e.id());String label=clean(e.title(),100);
+            if(existing!=null){if(existing.title().isBlank()&&!label.isBlank()){target.put(e.id(),new Entry(e.id(),label,existing.protectedEntry(),existing.historical()));modified=true;}}
+            else if(target.size()<NAV_LIMIT&&(empty||hidden.contains(e.id()))){target.put(e.id(),new Entry(e.id(),label,e.protectedEntry(),true));modified=true;}
+        }
+        if(modified)changed();
     }
 }
