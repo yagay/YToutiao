@@ -1,1 +1,1 @@
-0.10.0 diagnostic verification — registry and export fixes
+0.11.0 common catalog and diagnostics migration

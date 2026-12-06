@@ -29,15 +29,17 @@ final class DiagnosticCatalog {
         return List.of();
     }
     static String state(boolean config,boolean master,boolean policy,long registered,long missing,long hits,long evidence,long errors,long isolated){
-        if(!config)return "DISABLED";
-        if(policy)return "POLICY_ENABLED";
-        if(!master)return "MASTER_DISABLED";
-        if(isolated>0&&registered<=isolated)return "ISOLATED";
-        if(errors>0&&evidence==0)return "ERROR_NO_CHANGE_EVIDENCE";
-        if(evidence>0)return "MODULE_CHANGE_RECORDED";
-        if(hits>0)return "TRIGGERED_NO_CHANGE_EVIDENCE";
-        if(registered>0)return "REGISTERED_NOT_TRIGGERED";
-        if(missing>0)return "UNMATCHED_OR_REGISTRATION_FAILED";
-        return "NOT_REGISTERED_OR_DEFERRED";
+        return com.yagay.hook.CommonFeatureDiagnostics.state(config,master,policy,registered,missing,hits,evidence,errors,isolated);
+    }
+    static String effectFeature(String id){
+        if(id.equals("detail:hidden"))return "article_ads";
+        if(id.equals("splash:hide"))return "splash_ads";
+        if(id.equals("reading:selectable")||id.equals("article-web:style"))return "read_select";
+        if(id.equals("comment:selection"))return "read_comment_select";
+        if(id.equals("search-web:matched"))return "search_web_ads";
+        if(id.equals("video:speed-applied"))return "default_speed_enabled";
+        if(id.equals("video-related:blocked"))return "video_related_ads";
+        if(id.endsWith(":hidden")&&features(id).size()==1)return features(id).get(0);
+        return null;
     }
 }

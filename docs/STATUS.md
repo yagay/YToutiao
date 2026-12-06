@@ -29,3 +29,6 @@ See docs/VERIFICATION-7.md. Seven source review batches and new regressions; not
 
 ## 0.10.0 diagnostics
 Structured diagnostics and root export integrated. See docs/DIAGNOSTICS.md. Device validation of private-file access, live counter states and rolling checkpoints still required.
+
+## 0.11.0 common migration
+SettingsActivity uses CommonCatalogHost, SharedNavigation and common row/editors via YCommon. 52 feature descriptions, unchanged flag and text keys, home/features/status/tools. DiagnosticCatalog is host-specific; CommonFeatureDiagnostics and CommonDiagnosticCheckpoint own generic state and persistence. Existing report schema remains v1. No host hook behavior changes. Device UI/diagnostic validation required.

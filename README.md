@@ -25,3 +25,5 @@ Seven-batch source regression pass: settings, feed filtering, navigation, readin
 
 ## 0.10.0-diagnostics
 52 feature status rows, bounded structured evidence, route timing in detailed mode, rolling host-private snapshots, new-test epoch, full diagnostic ZIP with current/previous reports and optional root logcat. [Diagnostics guide](docs/DIAGNOSTICS.md).
+## 0.11.0-common
+YCommon 0.1.28 shared four-route catalog, searchable feature descriptions, favorites, common toggle rows/editors, shared draft commit, common feature diagnostics state and rolling checkpoints. All existing preference keys and host routes retained.

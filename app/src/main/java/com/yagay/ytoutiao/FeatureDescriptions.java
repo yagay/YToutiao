@@ -1,0 +1,58 @@
+package com.yagay.ytoutiao;
+final class FeatureDescriptions {
+    static String describe(String key){return switch(key){
+        case "enabled" -> "总开关，关闭后不再主动修改宿主行为。";
+        case "feed_ads" -> "识别官方信息流广告数据，保留无法识别的条目。";
+        case "splash_ads" -> "检测官方开屏容器展示后尝试隐藏；不保证跳过整个开屏流程。";
+        case "article_ads" -> "隐藏官方文章广告容器，保留原生布局恢复能力。";
+        case "video_ads" -> "识别短视频广告卡片，保护普通视频。";
+        case "search_ads" -> "按原生搜索横幅和顶部广告资格清理。";
+        case "search_web_ads" -> "仅对官方搜索网页使用明确广告标记及已确认选择器。";
+        case "ad_autoplay" -> "关闭官方信息流广告自动播放开关。";
+        case "video_related_ads" -> "隐藏视频详情相关推荐广告。";
+        case "live" -> "过滤确认是直播的内容模型。";
+        case "video" -> "过滤识别到视频属性的内容。";
+        case "wenda" -> "过滤官方问答分类。";
+        case "series" -> "识别系列视频，可能包含非短剧系列。";
+        case "novel" -> "过滤小说历史卡片。";
+        case "short_video" -> "过滤官方短视频模型。";
+        case "drama" -> "过滤热门短剧卡片。";
+        case "red_packet" -> "过滤红包卡片。";
+        case "follow_cards" -> "过滤推荐关注卡片。";
+        case "commerce_cards" -> "过滤识别到的电商组合、问卷卡片。";
+        case "products" -> "过滤含商品列表的微头条。";
+        case "keywords_enabled" -> "按下方标题关键词匹配，每行一项，不区分大小写。";
+        case "authors_enabled" -> "按下方作者昵称关键词匹配。";
+        case "author_ids_enabled" -> "按下方 UID 精确匹配作者。";
+        case "allow_empty" -> "默认保护整页，开启后允许过滤结果为空。";
+        case "tabs_enabled" -> "按官方底部导航 ID 隐藏，保护当前和必要入口。";
+        case "channels_enabled" -> "按频道真实 ID 过滤，保护核心频道。";
+        case "channel_sort" -> "按填写的真实频道 ID 排序，保留必要频道。";
+        case "mine_mall" -> "隐藏个人页商城或电商相关容器。";
+        case "mine_coin" -> "隐藏金币和红包容器。";
+        case "mine_banner" -> "隐藏个人页推广横幅。";
+        case "mine_brand" -> "隐藏个人页品牌推广容器。";
+        case "mine_carousel" -> "隐藏营销轮播容器。";
+        case "mine_ai" -> "隐藏个人页 AI 容器。";
+        case "mine_audio" -> "隐藏听书或音频卡片。";
+        case "mine_live" -> "隐藏个人页直播卡片。";
+        case "mine_playlet" -> "隐藏短剧收藏卡片。";
+        case "background_play" -> "使用官方后台播放本地设置，不绕过服务端可用性、音频焦点或播放场景。";
+        case "background_avoid_technical_pause" -> "仅在官方后台播放已可用时关闭技术性暂停选项。";
+        case "system_media" -> "启用官方媒体会话连接，上一条、下一条及进度依赖原生能力。";
+        case "gesture_speed" -> "启用官方长按倍速配置。";
+        case "gesture_half_progress" -> "启用官方半屏进度手势配置。";
+        case "window_all_pages" -> "启用官方小窗页面配置，不授予系统权限。";
+        case "search_autoplay" -> "关闭官方搜索视频自动播放。";
+        case "video_no_auto_next" -> "关闭官方自动下一条配置。";
+        case "default_speed_enabled" -> "在支持的传统播放器设置默认倍速，保留手动选择。";
+        case "video_related_live" -> "隐藏视频详情相关推荐直播容器。";
+        case "read_select" -> "在已识别文章正文上启用文字选择。";
+        case "read_comment_select" -> "在评论及回复绑定时启用文字选择，尊重原生选择服务。";
+        case "search_web_select" -> "仅在官方搜索网页尝试开启文字选择。";
+        case "article_related" -> "隐藏原生文章相关推荐容器。";
+        case "diagnostics" -> "记录额外命中证据及模块回调耗时。";
+        case "auto_repair" -> "允许失败熔断后尝试重新注册，修复后仍需验证效果。";
+        default -> "宿主适配功能，实际效果需验证。";
+    };}
+}
