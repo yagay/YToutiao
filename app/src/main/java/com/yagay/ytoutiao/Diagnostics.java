@@ -3,6 +3,7 @@ package com.yagay.ytoutiao;
 import com.yagay.common.EvidenceLedger;
 import com.yagay.common.EvidenceStage;
 import com.yagay.common.EventJournal;
+import com.yagay.hook.HookRepairEngine;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -63,6 +64,16 @@ final class Diagnostics {
         note(id,isolated?EvidenceStage.ISOLATED:EvidenceStage.ERROR,r.reason,1);journal.append(id+" "+r.phase+" "+r.reason);
     }
     synchronized void repair(String message){journal.append("repair "+message);}
+    synchronized void syncRegistry(List<HookRepairEngine.Snapshot> snapshots){
+        for(var snapshot:snapshots){
+            RouteState r=routes.get(snapshot.key());if(r==null)continue;
+            // A registered route may already have failed or been released since last callback.
+            switch(snapshot.phase()){
+                case ISOLATED,REPAIR_QUEUED,REPAIRING,SCHEDULE_FAILED,RELEASE_FAILED,REPAIR_FAILED,INSTALL_FAILED,RELEASED -> r.phase=snapshot.phase().name();
+                default -> { }
+            }
+        }
+    }
     synchronized void effect(String key,String detail,long count){
         if(count<=0)return;effects.merge(key,count,Long::sum);ledger.record("effect",key,EvidenceStage.APPLIED,detail,count);
     }
@@ -94,7 +105,11 @@ final class Diagnostics {
         for(String key:Rules.FLAGS){
             long registered=0,missing=0,hits=0,errors=0,isolated=0;
             for(var e:routes.entrySet())if(DiagnosticCatalog.features(e.getKey()).contains(key)){
-                RouteState r=e.getValue();if(r.registered>0)registered++;if(r.phase.equals("MISSING"))missing++;hits+=r.calls;errors+=r.errors;if(r.phase.equals("ISOLATED"))isolated++;
+                RouteState r=e.getValue();
+                if(r.registered>0&&Set.of("REGISTERED","REPAIRED_REGISTERED","ISOLATED","REPAIR_QUEUED","REPAIRING").contains(r.phase))registered++;
+                if(Set.of("MISSING","INSTALL_FAILED","REPAIR_FAILED","RELEASE_FAILED","SCHEDULE_FAILED","RELEASED").contains(r.phase))missing++;
+                hits+=r.calls;errors+=r.errors;
+                if(Set.of("ISOLATED","REPAIR_QUEUED","REPAIRING","RELEASE_FAILED","REPAIR_FAILED","SCHEDULE_FAILED").contains(r.phase))isolated++;
             }
             long evidence=effects.getOrDefault(key,0L);
             out.append(key).append('\t').append(DiagnosticCatalog.state(flag.test(key),flag.test("enabled"),DiagnosticCatalog.POLICIES.contains(key),registered,missing,hits,evidence,errors,isolated))

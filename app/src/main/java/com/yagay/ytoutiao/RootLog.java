@@ -9,6 +9,7 @@ final class RootLog {
             return "Host diagnostic path unavailable";
         String path=dataDir+"/files/"+DiagnosticStore.DIRECTORY+"/"+file;
         String result=execute("cat "+path,DiagnosticStore.LIMIT);
+        if(result.startsWith("Root log "))return result;
         if(!result.startsWith("YToutiao structured diagnostics v1\nepoch="+epoch+"\n"))
             return "No diagnostic snapshot for the current test epoch. Open host and reproduce after clearing.\n";
         return result;

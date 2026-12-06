@@ -1,1 +1,1 @@
-0.10.0 diagnostic verification
+0.10.0 diagnostic verification — registry and export fixes

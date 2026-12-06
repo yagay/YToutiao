@@ -125,7 +125,7 @@ public final class ToutiaoHook extends XposedModule {
         started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);
         try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
         diagnosticEpoch=prefs.getString("diagnostic_epoch","initial");detailedDiagnostics=flag("diagnostics");
-        diagnosticStore=new DiagnosticStore(appInfo,()->diagnostics.report(this::flag,diagnosticEpoch,engine.summary(),dispatch.summary()));
+        diagnosticStore=new DiagnosticStore(appInfo,this::diagnosticSnapshot);
         diagnosticStore.start();
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);diagnostics.missing("feed:content-model",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
@@ -147,6 +147,14 @@ public final class ToutiaoHook extends XposedModule {
                 main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
             }
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
+    }
+    private String diagnosticSnapshot(){
+        // Never perform remote preference IPC while holding the evidence ledger monitor.
+        String epoch=diagnosticEpoch;Map<String,Boolean> configuration=new HashMap<>();
+        for(String key:Rules.FLAGS)configuration.put(key,flag(key));
+        var registry=engine.snapshots();String registrationSummary=engine.summary(),physicalSummary=dispatch.summary();
+        diagnostics.syncRegistry(registry);
+        return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary);
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
         String key(){return owner+"#"+name+Arrays.toString(params);}
@@ -424,7 +432,8 @@ public final class ToutiaoHook extends XposedModule {
         try{map.clear();map.putAll(next);}
         catch(RuntimeException ex){try{map.clear();map.putAll(before);}catch(RuntimeException restore){ex.addSuppressed(restore);}throw ex;}
         int removed=before.size()-next.size();if(removed>0)diagnostics.effect("channels_enabled","native map entries removed",removed);
-        if(enabled("channel_sort")&&!new ArrayList<>(before.keySet()).stream().filter(next::containsKey).toList().equals(new ArrayList<>(next.keySet())))
+        List<String> keptOrder=new ArrayList<>();for(String key:before.keySet())if(next.containsKey(key))keptOrder.add(key);
+        if(enabled("channel_sort")&&!keptOrder.equals(new ArrayList<>(next.keySet())))
             diagnostics.effect("channel_sort","native map order changed",1);
         event("channel:updated","removed="+removed);
     }
@@ -486,7 +495,9 @@ public final class ToutiaoHook extends XposedModule {
                 if(c.getThisObject() instanceof android.webkit.WebView w)webTools.detach(w);return r;
             });
             register("search-web:selection:"+owner,new Spec(owner,"getForbidSysMenuByJs",boolean.class),null,(c,r)->{
-                return enabled("search_web_select")&&c.getThisObject() instanceof android.webkit.WebView w&&WebEnhancements.searchPage(w.getUrl())?false:r;
+                if(enabled("search_web_select")&&Boolean.TRUE.equals(r)&&c.getThisObject() instanceof android.webkit.WebView w&&WebEnhancements.searchPage(w.getUrl())){
+                    diagnostics.effect("search_web_select","native selection menu restriction changed",1);return false;
+                }return r;
             });
         }
         for(String owner:List.of(
