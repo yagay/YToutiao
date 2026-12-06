@@ -49,3 +49,5 @@ Automatic discovery follow-up: native order changes now update cached order even
 53 Boolean settings, including default-on ads_master to preserve legacy selections. Separate ad gating does not affect ordinary content or mine page rules. Theme/density/palette are module-local; backups contain only the explicitly allowlisted Boolean and rule strings (including user-entered filters), exclude credentials/logs/scans/appearance. Host launch and Android app info are available without Root. Playback gestures, timeline, brightness and host menu options need host contracts before implementation.
 
 0.15.0: no player domain classes from YCommon. Host-specific filtering policy and playback hooks remain YToutiao-owned. Shared settings validation and list selection are covered by existing tests. Launcher alias separate from LSPosed settings entry; device verification required.
+
+YCommon 0.2.2: adopts typed settings write and callback ownership corrections. YToutiao intentionally does not opt in to common-media; its own host playback and data rules are unchanged. The independent lock is updated for the settings fixes.

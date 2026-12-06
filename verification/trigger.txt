@@ -1,1 +1,1 @@
-0.15.0 neutral YCommon consumer, capability schema and common module actions
+0.15.0 — YCommon 0.2.2 settings transactions; no optional media sources

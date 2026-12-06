@@ -9,7 +9,7 @@ if not dest.exists():
     git('fetch','--depth=1','origin',lock['commit'])
     git('checkout','--detach','FETCH_HEAD')
 if git('rev-parse','HEAD')!=lock['commit']: raise SystemExit('YCommon commit mismatch')
-if git('status','--porcelain','--untracked-files=all','--','common-ui/src','common-hook/src','common-build','common-version.json'): raise SystemExit('YCommon modified')
+if git('status','--porcelain','--untracked-files=all','--','common-ui/src','common-hook/src','common-media','common-build','common-version.json'): raise SystemExit('YCommon modified')
 version=json.loads((dest/'common-version.json').read_text())
 for key in ('version','apiMajor','sourceLayout'):
     if version[key]!=lock[key]: raise SystemExit('YCommon version mismatch: '+key)
