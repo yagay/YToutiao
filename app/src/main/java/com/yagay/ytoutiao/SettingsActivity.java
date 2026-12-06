@@ -13,11 +13,20 @@ public final class SettingsActivity extends Activity {
     private LinearLayout root;
     private com.yagay.xhongguo.ui.UiTheme theme;
     private SharedPreferences prefs;
+    private io.github.libxposed.service.XposedService boundService;
+    private boolean resumed;
+    private int connectionRetries;
+    private final Handler connectionHandler=new Handler(Looper.getMainLooper());
+    private final Runnable connectionObserver=this::onConnectionChanged;
+    private final Runnable retryConnection=this::onConnectionChanged;
+    private final Map<String,Object> confirmedValues=new LinkedHashMap<>();
+    private Map<String,Object> initialValues=Map.of();
+    private TextView connectionNote;
     private SharedPreferences appearance;
     private boolean restoringSettings;
     private boolean appearancePending;
     private boolean checkingUpdate;
-    private String moduleVersion="0.17.1-unified-ui";
+    private String moduleVersion="0.17.2-catalog-fix";
     private CommonSettingsRow rootRow;
     private TextView evidenceSummary;
     private boolean evidenceReading,evidencePending,evidenceOpenPending,observingEvidence;
@@ -38,7 +47,48 @@ public final class SettingsActivity extends Activity {
     private com.yagay.xhongguo.ui.CommonCatalogHost catalog;
     @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null)includeRoot=b.getBoolean("include_root");render();if(b==null)handleShortcut(getIntent());}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleShortcut(intent);}
-    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);}
+    @Override protected void onResume(){
+        super.onResume();resumed=true;connectionRetries=0;ToutiaoApp.observe(connectionObserver);onConnectionChanged();
+        listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);
+    }
+    private Map<String,Object> readSettings(SharedPreferences source){
+        Map<String,Object> values=new LinkedHashMap<>();
+        for(String key:Rules.FLAGS)values.put(key,source.getBoolean(key,Rules.defaultFlag(key)));
+        for(String key:Rules.TEXT_KEYS){
+            String value=source.getString(key,Rules.defaultText(key));
+            if(key.equals("default_speed")&&value.isBlank())value="1.0";
+            values.put(key,value);
+        }
+        return values;
+    }
+    private void rememberConfirmed(Map<String,Object> values){confirmedValues.clear();confirmedValues.putAll(values);}
+    private boolean initialFlag(String key){return Boolean.TRUE.equals(initialValues.getOrDefault(key,Rules.defaultFlag(key)));}
+    private String initialText(String key){return String.valueOf(initialValues.getOrDefault(key,Rules.defaultText(key)));}
+    private boolean canEdit(){
+        if(prefs!=null&&boundService!=null&&boundService==ToutiaoApp.service)return true;
+        Toast.makeText(this,"LSPosed 尚未连接，功能仅供浏览",Toast.LENGTH_SHORT).show();return false;
+    }
+    private void onConnectionChanged(){
+        if(!resumed||isDestroyed()||isFinishing()||catalog==null)return;
+        if(boundService!=ToutiaoApp.service||prefs==null){
+            if(prefs!=null){prefs=null;listenPreferences();}
+            catalog.setEditingEnabled(false,"LSPosed 未连接 · 只读");
+            if(connectionNote!=null){connectionNote.setText("LSPosed 尚未连接。完整功能仍可浏览；连接后自动加载真实配置。");connectionNote.setVisibility(View.VISIBLE);}
+            catalog.updateDashboardStatus("今日头条","等待 LSPosed 连接",false,false);
+            if(ToutiaoApp.service!=null&&!catalog.isSaving()){
+                if(catalog.hasUnsavedChanges()){
+                    if(connectionNote!=null)connectionNote.setText("连接已恢复，但有未保存修改。点击刷新连接，确认重新读取已保存配置。");
+                    return;
+                }
+                int route=catalog.currentRoute();String page=catalog.currentPage();
+                render();if(route==1&&page!=null)catalog.openCategory(page);else catalog.select(route);
+            }
+            if(prefs==null&&ToutiaoApp.service!=null&&connectionRetries<5){
+                connectionHandler.removeCallbacks(retryConnection);
+                connectionHandler.postDelayed(retryConnection,500L<<connectionRetries++);
+            }
+        }
+    }
     private void listenPreferences(){
         if(listenedPrefs==prefs)return;
         if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}
@@ -48,21 +98,24 @@ public final class SettingsActivity extends Activity {
     private void refreshExternal(){
         if(prefs==null||catalog==null||isDestroyed()||isFinishing()||restoringSettings||ToutiaoApp.service==null)return;
         try{
-            Map<String,Object> values=new LinkedHashMap<>();
-            for(String key:switches.keySet())values.put(key,prefs.getBoolean(key,Rules.defaultFlag(key)));
-            for(String key:inputs.keySet()){
-                String value=prefs.getString(key,Rules.defaultText(key));
-                if(key.equals("default_speed")&&value.isBlank())value="1.0";
-                values.put(key,value);
-            }
-            catalog.syncExternal(values,inputs);
+            Map<String,Object> values=readSettings(prefs);
+            if(catalog.syncExternal(values,inputs))rememberConfirmed(values);
         }catch(Exception|LinkageError ignored){}
     }
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
         switches.clear();inputs.clear();settingTitles.clear();settingPages.clear();pageNames.clear();scanStatus=null;rootRow=null;evidenceSummary=null;currentEvidence=null;
-        try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
+        prefs=null;boundService=null;
+        initialValues=confirmedValues.isEmpty()?SettingsTransfer.defaults():new LinkedHashMap<>(confirmedValues);
+        try{
+            var service=ToutiaoApp.service;
+            SharedPreferences source=ToutiaoApp.prefs();
+            if(source!=null&&service!=null&&service==ToutiaoApp.service){
+                Map<String,Object> values=readSettings(source);
+                if(service==ToutiaoApp.service){prefs=source;boundService=service;initialValues=values;rememberConfirmed(values);}
+            }
+        }catch(Exception|LinkageError ignored){prefs=null;boundService=null;}
         appearance=getSharedPreferences("module_appearance",MODE_PRIVATE);
         theme=new com.yagay.xhongguo.ui.UiTheme(this,appearance,null,false);
         theme.window(getWindow());
@@ -71,6 +124,7 @@ public final class SettingsActivity extends Activity {
             new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools},
             "enabled",com.yagay.common.ModuleCapabilities.only(capabilities),new String[]{"首页","功能","状态","工具"});
         catalog.useDashboardLayout("YToutiao");
+        catalog.compactDashboard(true);
         catalog.rememberPosition(appearance.getBoolean("remember_position",true));
         catalog.defaultFavorites(List.of("ads_master","feed_ads","tabs_enabled","read_select","diagnostics"));
         catalog.cleanupKeys(List.of("feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads",
@@ -79,14 +133,14 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";}catch(Exception ignored){}
-        moduleVersion="0.17.1-unified-ui";
+        moduleVersion="0.17.2-catalog-fix";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.dashboardHome("Y头条","模块 "+moduleVersion,icon,
             prefs==null?"等待 LSPosed 连接":"Hook 待验证",prefs!=null,"今日头条",installed+" · 候选适配 17.6.9",
             this::openHost,this::restartHost,this::exportZip,this::refreshConnection);
-        line(root,"检查模块更新","从公开 GitHub Release 查询","refresh","",false,this::checkModuleUpdate);
-        if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);addAppearance(catalog.directGroup(3,"模块外观"));button(root,"打开今日头条",this::openHost);catalog.finishCatalog();listenPreferences();return;}
+        connectionNote=theme.pageSummary(confirmedValues.isEmpty()?"LSPosed 尚未连接。以下功能可浏览，显示默认值，不代表已保存配置。":"LSPosed 尚未连接。以下功能显示本次打开期间最近读取的配置，只读。");
+        root.addView(connectionNote);connectionNote.setVisibility(prefs==null?View.VISIBLE:View.GONE);
         toggle(root,"enabled","模块总开关");
         catalog.category("ads","广告清理","信息流、开屏、文章、短视频与搜索广告","shield");
         catalog.category("content","内容过滤","内容类型、标题、作者与 UID 规则","filter");
@@ -134,11 +188,7 @@ public final class SettingsActivity extends Activity {
         line(evidence,"功能检测详情","自动同步最近快照；不可用时可选 Root","grid","",false,this::showDiagnosticStatus);
         line(evidence,"自动扫描与清理发现","查看已发现的原生模型与菜单记录","scan","",false,this::showScanEvidence);
         LinearLayout debug=named(catalog.pageDirectGroup("diagnostic"),"模块设置 · 诊断");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");
-        line(catalog.directGroup(2,"诊断设置"),"诊断设置","配置详细命中与自动修复","tune","",false,()->catalog.openCategory("diagnostic"));
-        LinearLayout recent=catalog.directGroup(2,"最近运行证据");
-        line(recent,"原生菜单与模型扫描","最近发现记录，不等于清理成功","scan","",false,this::showScanEvidence);
-        line(recent,"Hook 注册与功能命中","按状态查看最近快照","status","",false,this::showDiagnosticStatus);
-        line(catalog.directGroup(2,"诊断"),"导出诊断日志","用于核对运行和失效原因","file","",false,this::exportZip);
+        // Runtime evidence lives in Status; diagnostic configuration lives in Features. Export lives in Tools.
         LinearLayout compatible=catalog.directGroup(3,"今日头条版本");line(compatible,"当前安装版本",installed,"file","",false,null);
         line(compatible,"今日头条应用信息","系统应用管理","status","",false,this::openHostInfo);
         LinearLayout backup=catalog.directGroup(3,"配置管理");
@@ -150,12 +200,9 @@ public final class SettingsActivity extends Activity {
         line(tools,"导出配置诊断","","file","",false,this::export);
         line(tools,"开始新的诊断测试","","refresh","",false,this::clearDiagnostics);
         line(tools,"重试保存设置","","refresh","",false,this::save);
-        LinearLayout moduleTools=catalog.directGroup(3,"模块设置");
-        line(moduleTools,"模块外观","主题、颜色和密度","display","",false,()->catalog.openCategory("appearance"));
-        line(moduleTools,"模块入口","通知栏及桌面入口","grid","",false,()->catalog.openCategory("entry"));
-        line(moduleTools,"检查模块更新","公开正式 Release","refresh","",false,this::checkModuleUpdate);
+        line(compatible,"检查模块更新","公开正式 Release","refresh","",false,this::checkModuleUpdate);
         LinearLayout host=catalog.directGroup(3,"进程管理");
-        line(host,"打开今日头条","","play","",false,this::openHost);
+        // Opening the host belongs on Home; stop/restart belongs here.
         line(host,"重新启动今日头条","需要 Root，不清除账号或缓存","refresh","",true,this::restartHost);
         line(host,"强制停止今日头条","停止进程，不清除账号或缓存","status","",true,()->stopHost(false));
         catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
@@ -170,12 +217,17 @@ public final class SettingsActivity extends Activity {
         catalog.featureMeta("channels_enabled","频道 标签 栏目","实验功能 · 需实际验证");
         catalog.featureMeta("article_ads","文章 正文 广告","实验功能 · 重启宿主恢复");
         catalog.onCategoryReset(this::resetCategory);
+        for(String key:List.of("action_tabs","action_channels","action_order"))catalog.requireEditing(key);
+        Set<String> expected=new LinkedHashSet<>(Arrays.asList(Rules.FLAGS));expected.addAll(Rules.TEXT_KEYS);
+        Set<String> actual=new LinkedHashSet<>(switches.keySet());actual.addAll(inputs.keySet());
+        if(!actual.equals(expected))throw new IllegalStateException("Settings catalog coverage mismatch");
+        catalog.setEditingEnabled(prefs!=null,"LSPosed 未连接 · 只读");
         catalog.finishCatalog();catalog.setOnDraftChanged(this::save);listenPreferences();readRuntimeEvidence(false);
         label(catalog.content(2),"更改后自动保存。Hook 注册不等于已实际生效，新增功能仍需真机验证。",12);
     }
     private void label(LinearLayout p,String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(theme.getText());t.setPadding(0,dp(8),0,dp(8));p.addView(t);}
     @Override public void onBackPressed(){if(catalog==null||!catalog.back())super.onBackPressed();}
-    @Override protected void onPause(){if(catalog!=null&&prefs!=null)catalog.flushDraft();if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}listenedPrefs=null;if(observingEvidence){try{getContentResolver().unregisterContentObserver(evidenceObserver);}catch(Exception ignored){}observingEvidence=false;}super.onPause();}
+    @Override protected void onPause(){resumed=false;ToutiaoApp.removeObserver(connectionObserver);connectionHandler.removeCallbacks(retryConnection);if(catalog!=null)catalog.flushDraft();if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}listenedPrefs=null;if(observingEvidence){try{getContentResolver().unregisterContentObserver(evidenceObserver);}catch(Exception ignored){}observingEvidence=false;}super.onPause();}
     private LinearLayout named(LinearLayout p,String title){pageNames.put(p,title);return p;}
     private void configurePosition(){
         String[] values={"关闭","开启"};
@@ -205,7 +257,7 @@ public final class SettingsActivity extends Activity {
             case "auto_repair"->"尝试重新定位失效的 Hook";
             default->"";
         };
-        switches.put(key,catalog.toggle(parent,key,title,detail,prefs.getBoolean(key,Rules.defaultFlag(key)),summary));
+        switches.put(key,catalog.toggle(parent,key,title,detail,initialFlag(key),summary));
         if(original.contains("实验")||original.contains("重启"))catalog.featureMeta(key,"",original.contains("重启")?"需要重启宿主验证":"实验功能 · 实际效果待验证");
     }
     private void input(LinearLayout parent,String key,String hint){
@@ -213,7 +265,7 @@ public final class SettingsActivity extends Activity {
             case "default_speed"->"默认倍速值";case "keywords"->"关键词规则";case "authors"->"作者昵称规则";case "author_ids"->"作者 UID 规则";case "search_selectors"->"网页选择器";default->hint;
         };
         settingTitles.put(key,title);settingPages.put(key,pageNames.getOrDefault(parent,"功能设置"));
-        String stored=prefs.getString(key,"");
+        String stored=initialText(key);
         String initial=key.equals("default_speed")&&stored.isBlank()?"1.0":stored;
         inputs.put(key,catalog.input(parent,key,hint,initial,raw->{
             if(key.equals("default_speed")&&!Float.isFinite(PlaybackPolicy.speed(raw)))throw new IllegalArgumentException("倍速必须为 0.5–3");
@@ -223,7 +275,7 @@ public final class SettingsActivity extends Activity {
         if(!Objects.equals(stored,initial))catalog.markUnsaved(key);
     }
     private void save(){if(restoringSettings)return;try{
-        if(prefs==null||ToutiaoApp.service==null)throw new IllegalStateException("framework disconnected");
+        if(prefs==null||boundService!=ToutiaoApp.service)throw new IllegalStateException("framework disconnected");
         if(switches.get("default_speed_enabled").isChecked()&&!Float.isFinite(PlaybackPolicy.speed(inputs.get("default_speed").getText().toString()))){
             catalog.reportSaveFailure();Toast.makeText(this,"默认倍速必须为 0.5–3",Toast.LENGTH_LONG).show();return;
         }
@@ -235,12 +287,13 @@ public final class SettingsActivity extends Activity {
         }
         catalog.saveDraftAsync(prefs,switches,inputs,ok->{
             if(isDestroyed()||isFinishing())return;
-            if(!ok)Toast.makeText(this,"保存失败，可在工具中重试",Toast.LENGTH_LONG).show();
+            if(!ok){Toast.makeText(this,"保存失败，可在工具中重试",Toast.LENGTH_LONG).show();onConnectionChanged();}
             if(ok){
                 refreshNotification(false);
                 // Let the old catalog finish draining any queued batch before rebinding.
                 catalog.getView().post(()->{
                     if(isDestroyed()||isFinishing()||catalog.isSaving()||catalog.hasUnsavedChanges())return;
+                    if(boundService!=ToutiaoApp.service||prefs==null){onConnectionChanged();return;}
                     if(appearancePending){appearancePending=false;refreshAppearance();}else refreshExternal();
                 });
             }
@@ -272,11 +325,21 @@ public final class SettingsActivity extends Activity {
     }
     private void changeAppearance(String key,int value){if(appearance.edit().putInt(key,value).commit())refreshAppearance();}
     private void refreshConnection(){
-        if(catalog!=null&&prefs!=null){
+        if(catalog!=null){
             catalog.flushDraft();
-            if(catalog.isSaving()||catalog.hasUnsavedChanges()){Toast.makeText(this,"请先完成设置保存",Toast.LENGTH_SHORT).show();return;}
+            if(catalog.isSaving()){Toast.makeText(this,"设置正在保存，请稍后刷新",Toast.LENGTH_SHORT).show();return;}
+            if(catalog.hasUnsavedChanges()){
+                if(ToutiaoApp.service==null){Toast.makeText(this,"LSPosed 尚未连接",Toast.LENGTH_SHORT).show();return;}
+                com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext())
+                    .setTitle("重新读取已保存设置").setMessage("当前有未保存修改。重新读取会放弃尚未成功写入的修改，不会重置已保存的设置。")
+                    .setNegativeButton("取消",null).setPositiveButton("重新读取",(dialog,w)->rebuildCurrentRoute()),theme);return;
+            }
         }
-        render();
+        rebuildCurrentRoute();
+    }
+    private void rebuildCurrentRoute(){
+        int route=catalog==null?0:catalog.currentRoute();String page=catalog==null?null:catalog.currentPage();
+        render();if(route==1&&page!=null)catalog.openCategory(page);else catalog.select(route);
     }
     private void checkModuleUpdate(){
         if(checkingUpdate)return;checkingUpdate=true;
@@ -419,13 +482,13 @@ public final class SettingsActivity extends Activity {
     }
     private static final int BACKUP_EXPORT=78,BACKUP_IMPORT=79;
     private void chooseBackup(boolean restore){
-        if(prefs==null)return;
+        if(!canEdit())return;
         startActivityForResult(com.yagay.common.BackupTransport.intent(restore,"YToutiao-settings.json"),restore?BACKUP_IMPORT:BACKUP_EXPORT);
     }
     private Map<String,Object> collectDraft(){
         Map<String,Object> values=new LinkedHashMap<>();switches.forEach((k,v)->values.put(k,v.isChecked()));inputs.forEach((k,v)->values.put(k,v.getText().toString()));return values;
     }
-    private void applyDraft(Map<String,Object> values){
+    private void applyDraft(Map<String,Object> values){if(!canEdit())return;
         restoringSettings=true;
         try{
             for(var e:values.entrySet()){
@@ -448,8 +511,8 @@ public final class SettingsActivity extends Activity {
         }
         CommonDetailDialogs.confirm(theme,heading+" · "+keys.size()+" 项变化","保留账号、缓存、扫描记录、诊断记录和外观；未包含的设置保持不变。",details,()->{if(prefs!=null)applyDraft(values);});
     }
-    private void resetSettings(){confirmTransfer(SettingsTransfer.defaults(),"恢复默认功能设置");}
-    private void resetCategory(String page){
+    private void resetSettings(){if(!canEdit())return;confirmTransfer(SettingsTransfer.defaults(),"恢复默认功能设置");}
+    private void resetCategory(String page){if(!canEdit())return;
         Set<String> keys=new LinkedHashSet<>(catalog.categoryKeys(page));
         if(keys.contains("tabs_enabled"))keys.add("tabs");
         if(keys.contains("channels_enabled"))keys.add("channels");
@@ -470,7 +533,7 @@ public final class SettingsActivity extends Activity {
             runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())confirmTransfer(values,"恢复备份");});
         }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"备份无效或读取失败",Toast.LENGTH_LONG).show());}},"YToutiao-restore").start();
     }
-    private void backing(String key){EditText e=new EditText(this);e.setText(prefs.getString(key,""));inputs.put(key,e);}
+    private void backing(String key){EditText e=new EditText(this);e.setText(initialText(key));inputs.put(key,e);}
     private String scanLabel(ScanInventory.Entry e){
         return (e.title().isBlank()?e.id():e.title())+(e.protectedEntry()?"（保护）":"")+(e.historical()?"（上次发现）":"");
     }
@@ -505,7 +568,7 @@ public final class SettingsActivity extends Activity {
             });
         },"YToutiao-scan-read").start();
     }
-    private void chooseScan(String group){
+    private void chooseScan(String group){if(!canEdit())return;
         readScan(false,()->{
             if(scanSnapshot==null){Toast.makeText(this,"请先打开今日头条完成扫描",Toast.LENGTH_LONG).show();return;}
             List<ScanInventory.Entry> list=group.equals("tabs")?scanSnapshot.tabs():scanSnapshot.channels();
@@ -519,7 +582,7 @@ public final class SettingsActivity extends Activity {
             });
         });
     }
-    private void chooseOrder(){
+    private void chooseOrder(){if(!canEdit())return;
         readScan(false,()->{
             if(scanSnapshot==null||scanSnapshot.channels().isEmpty()){Toast.makeText(this,"请先打开头条频道",Toast.LENGTH_LONG).show();return;}
             List<ScanInventory.Entry> movable=new ArrayList<>();
@@ -548,7 +611,7 @@ public final class SettingsActivity extends Activity {
     private String hostDataDir(){
         try{return getPackageManager().getApplicationInfo("com.ss.android.article.news",0).dataDir;}catch(Exception e){return null;}
     }
-    private void clearDiagnostics(){
+    private void clearDiagnostics(){if(!canEdit())return;
         com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("开始新的诊断测试")
             .setMessage("重置 YToutiao 本次功能计数和诊断快照，不清除系统 Logcat，也不改变功能设置。宿主停止时下次启动生效。")
             .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
@@ -602,7 +665,7 @@ public final class SettingsActivity extends Activity {
             });
         },"YToutiao-evidence-read").start();
     }
-    private void showDiagnosticStatus(){readRuntimeEvidence(true);}
+    private void showDiagnosticStatus(){if(prefs==null){readRootDiagnostic();return;}readRuntimeEvidence(true);}
     private void presentEvidence(List<CommonFeatureReport.Row> rows,long time,boolean show){
         List<CommonDetailDialogs.Detail> details=new ArrayList<>();Map<String,Integer> counts=new LinkedHashMap<>();
         for(var row:rows){
@@ -666,10 +729,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.17.1-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.17.2-catalog-fix\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.17.1-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.17.2-catalog-fix\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }
