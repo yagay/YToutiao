@@ -52,7 +52,11 @@ final class ContentAdapter {
         if(videoAd)types.add("video_ads");
         // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
         if(bool(a,"isUgcVideo") || name.equals("com.bytedance.smallvideo.feed.cell.SmallVideoCell"))types.add("short_video");
-        String author=str(a,"getUserName");
-        return new Rules.Item(true,ad,live,video,wenda,title,author,Set.copyOf(types));
+        Object user=read(k,"getUserInfo");
+        String author=str(user,"getName");if(author.isEmpty())author=str(a,"getUserName");
+        Object uid=read(user,"getUserID");String authorId=uid instanceof Number n&&n.longValue()>0?Long.toString(n.longValue()):"";
+        Object thread=read(k,"getThreadCustom");
+        if(read(thread,"getProductList") instanceof List<?> products&&!products.isEmpty())types.add("products");
+        return new Rules.Item(true,ad,live,video,wenda,title,author,Set.copyOf(types),authorId);
     }
 }

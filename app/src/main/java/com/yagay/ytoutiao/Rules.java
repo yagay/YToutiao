@@ -4,9 +4,9 @@ import java.util.function.Predicate;
 
 final class Rules {
     static final String GROUP="ytoutiao";
-    static final String[] FLAGS={"enabled","feed_ads","live","video","wenda","keywords_enabled","authors_enabled","allow_empty","article_ads","tabs_enabled","diagnostics","splash_ads","video_ads","series","novel","short_video","drama","red_packet","follow_cards","channels_enabled","read_select","commerce_cards","auto_repair"};
-    record Item(boolean recognized, boolean ad, boolean live, boolean video, boolean wenda, String title, String author, Set<String> types) {
-        Item(boolean recognized,boolean ad,boolean live,boolean video,boolean wenda,String title,String author){this(recognized,ad,live,video,wenda,title,author,Set.of());}
+    static final String[] FLAGS={"enabled","feed_ads","live","video","wenda","keywords_enabled","authors_enabled","allow_empty","article_ads","tabs_enabled","diagnostics","splash_ads","video_ads","series","novel","short_video","drama","red_packet","follow_cards","channels_enabled","read_select","commerce_cards","auto_repair","search_ads","ad_autoplay","search_autoplay","background_play","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","products","author_ids_enabled","read_comment_select"};
+    record Item(boolean recognized, boolean ad, boolean live, boolean video, boolean wenda, String title, String author, Set<String> types, String authorId) {
+        Item(boolean recognized,boolean ad,boolean live,boolean video,boolean wenda,String title,String author){this(recognized,ad,live,video,wenda,title,author,Set.of(),"");}
     }
     record Config(boolean enabled, boolean ads, boolean live, boolean video, boolean wenda, String keywords, String authors, boolean allowEmpty) {
         boolean matches(Item i) {

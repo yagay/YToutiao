@@ -46,6 +46,8 @@ public final class ToutiaoHook extends XposedModule {
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<View,Integer> hiddenViews=Collections.synchronizedMap(new WeakHashMap<>());
+    private final Map<View,OwnedView> mineViews=Collections.synchronizedMap(new WeakHashMap<>());
+    private record OwnedView(String key,int visibility){}
     private final Map<TextView,Boolean> selectable=Collections.synchronizedMap(new WeakHashMap<>());
     private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(r,500),s->Log.i(TAG,s));
     private final Set<String> installed=new HashSet<>();
@@ -64,10 +66,10 @@ public final class ToutiaoHook extends XposedModule {
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installVideoFeed();installAds();installNavigation();installReading();installPlayback();
+        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installPlayback();
         Log.i(TAG,"Ready: "+engine.summary());
         try{listener=(p0,k)->{
-            if(k==null||k.equals("enabled")||k.equals("article_ads")||k.equals("read_select"))main.post(this::restoreOwnedViews);
+            if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary());
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
     }
@@ -135,7 +137,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     private boolean shouldDrop(Rules.Config cfg,Object value){
         Rules.Item i=adapter.adapt(value);
-        return cfg.matches(i)||i.recognized()&&i.types().stream().anyMatch(this::flag);
+        return cfg.matches(i)||i.recognized()&&(i.types().stream().anyMatch(this::flag)||flag("author_ids_enabled")&&!i.authorId().isEmpty()&&Rules.lines(value("author_ids")).contains(i.authorId()));
     }
     private void installVideoFeed(){
         Spec presenter=new Spec("com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter","b2",void.class,"boolean","com.bytedance.smallvideo.depend.feed.IFeedResponse");
@@ -157,6 +159,73 @@ public final class ToutiaoHook extends XposedModule {
                 return result;
             });
         }catch(Exception|LinkageError ex){Log.w(TAG,"Short video feed unavailable",ex);}
+    }
+    private void installSearchAds(){
+        registerSemanticGate("search:banner","BannerSearchComponent","search_ads");
+        registerSemanticGate("search:topbar","TopBarSearchComponent","search_ads");
+        String mgr="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
+        register("ads:feed-autoplay",new Spec(mgr,"isFeedAdEnablePlayInCell",boolean.class),null,(c,r)->enabled("ad_autoplay")?false:r);
+        register("search:autoplay",new Spec(mgr,"isSearchFeedAutoPlayEnable",boolean.class),null,(c,r)->enabled("search_autoplay")?false:r);
+    }
+    private void registerSemanticGate(String id,String marker,String flagKey){
+        try{
+            engine.install(id,(failed,repairing)->{
+                Method m=SemanticResolver.searchGate(appInfo,loader,marker);
+                FailureFuse fuse=new FailureFuse(3);
+                var handle=hook(m).intercept(c->{
+                    Object original=c.proceed();
+                    if(fuse.open())return original;
+                    try{
+                        if(enabled(flagKey)&&Boolean.TRUE.equals(original)){event(id+":blocked","native eligibility");return false;}
+                        fuse.success();
+                    }catch(Exception|LinkageError e){if(fuse.failure())failed.run();event(id+":error",e.getClass().getSimpleName());}
+                    return original;
+                });
+                event(id+":registered",m.getDeclaringClass().getName()+"#"+m.getName());return handle::unhook;
+            },flag("auto_repair"));
+        }catch(Exception|LinkageError e){Log.w(TAG,"Semantic gate unmatched "+id,e);}
+    }
+    private void installMine(){
+        String p="com.bytedance.minepage.page.profile.view.",model="com.bytedance.minepage.model.mine.";
+        mine("mine_mall",p+"MineMallContainerView","setData",model+"MineBean");
+        mine("mine_mall",p+"MineMallContainerView","setEcomAreaData","java.lang.String");
+        mine("mine_mall",p+"MinePageMallLoopDisplayView","setData",model+"MineBean$ItemListBean");
+        mine("mine_coin",p+"MinePageLuckyCatContainerView","updateData","java.lang.String","java.lang.String");
+        mine("mine_banner",p+"MinePageBannerView","setData","com.ss.android.profile.model.NewProfileInfoModel");
+        mine("mine_banner",p+"MinePageBannerView","updateBanner");
+        mine("mine_carousel","com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","setData","java.util.List",model+"MineBean");
+        mine("mine_ai",p+"MineAiContainerView","setData",model+"MarketingZoneModel");
+        mine("mine_ai",p+"MineAiContainerView","showAiContainerView");
+        mine("mine_audio",p+"AudioProfileCardView","setData",model+"MarketingZoneModel");
+        mine("mine_live",p+"MinePageLiveView","setData","com.ss.android.profile.model.NewProfileInfoModel","kotlin.jvm.functions.Function0");
+        String brand="com.bytedance.minepage.v2.brand_ad.MineTabTopBrandAdView";
+        mine("mine_brand",brand,"bindView","X.QN5","X.UIS","com.bytedance.minepage.v2.brand_ad.MineTabTopBrandEventCallback","kotlin.jvm.functions.Function0","com.ss.android.profile.view.ProfileHeaderViewPager","android.view.ViewGroup");
+        mine("mine_brand",brand,"onVisible","java.lang.String");
+        mine("mine_brand",brand,"expandWithAnim","java.lang.String");
+        String top=p+"MinePageTopContainerView";
+        for(String[] target:new String[][]{
+            {"mine_playlet","setPlayletAlbumBanner",p+"PlayletAlbumMinePageBanner"},
+            {"mine_mall","setLiveStoryContainerView","com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView"},
+            {"mine_mall","setMallContainerView",p+"MineMallContainerView"},
+            {"mine_ai","setAiContainerView",p+"MineAiContainerView"},
+            {"mine_audio","setAudioContainerView",p+"AudioProfileCardView"}}){
+            String key=target[0];
+            register(key+":"+target[1],new Spec(top,target[1],void.class,target[2]),null,(c,r)->{if(c.getArg(0) instanceof View v)mineVisibility(key,v);return r;});
+        }
+    }
+    private void mine(String key,String owner,String method,String...args){
+        register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{
+            if(c.getThisObject() instanceof View v)mineVisibility(key,v);return r;
+        });
+    }
+    private void mineVisibility(String key,View v){
+        if(Looper.myLooper()!=Looper.getMainLooper())return;
+        if(enabled(key)){
+            if(v.getVisibility()!=View.GONE){mineViews.put(v,new OwnedView(key,v.getVisibility()));v.setVisibility(View.GONE);event(key+":hidden","native container");}
+        }else{
+            OwnedView saved=mineViews.remove(v);
+            if(saved!=null&&v.getVisibility()==View.GONE)v.setVisibility(saved.visibility());
+        }
     }
     private void installAds(){
         register("splash",new Spec(SPLASH,"tryShowSplashTopView",void.class,"boolean"),null,(c,r)->{
@@ -189,8 +258,9 @@ public final class ToutiaoHook extends XposedModule {
         return result;
     }
     private void restoreOwnedViews(){
+        synchronized(mineViews){var it=mineViews.entrySet().iterator();while(it.hasNext()){var entry=it.next();if(!enabled(entry.getValue().key())){View v=entry.getKey();if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(entry.getValue().visibility());it.remove();}}}
         if(!enabled("article_ads")){synchronized(hiddenViews){hiddenViews.forEach((v,old)->{if(v.getVisibility()==View.GONE)v.setVisibility(old);});hiddenViews.clear();}}
-        if(!enabled("read_select")){synchronized(selectable){selectable.forEach((v,old)->{if(v.isTextSelectable())v.setTextIsSelectable(old);});selectable.clear();}}
+        if(!enabled("read_select")&&!enabled("read_comment_select")){synchronized(selectable){selectable.forEach((v,old)->{if(v.isTextSelectable())v.setTextIsSelectable(old);});selectable.clear();}}
     }
     private void installNavigation(){
         register("tabs",new Spec("com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer","updateTabs",void.class,"java.util.List","java.util.List","com.ss.android.article.base.feature.personalize.model.event.PersonalizeTabLoadedEvent"),c->{
@@ -219,19 +289,28 @@ public final class ToutiaoHook extends XposedModule {
     private void installReading(){
         for(String owner:List.of("com.bytedance.ugc.article.detail.container.ArticleDetailActivity","com.bytedance.ugc.article.detail.kmp.impl.activity.ArticleDetailKmpActivity"))
         register("reading:select:"+owner,new Spec(owner,"onWindowFocusChanged",void.class,"boolean"),null,(c,r)->{
-            if(!enabled("read_select")||!Boolean.TRUE.equals(c.getArg(0))||!(c.getThisObject() instanceof Activity a))return r;
+            if((!enabled("read_select")&&!enabled("read_comment_select"))||!Boolean.TRUE.equals(c.getArg(0))||!(c.getThisObject() instanceof Activity a))return r;
             ArrayDeque<View> queue=new ArrayDeque<>();queue.add(a.getWindow().getDecorView());int visited=0;
             while(!queue.isEmpty()&&visited++<500){
                 View v=queue.removeFirst();
                 if(v instanceof TextView t&&v.getId()!=View.NO_ID){
                     String name="";try{name=a.getResources().getResourceEntryName(v.getId());}catch(Exception ignored){}
-                    if(Set.of("article_content","article_body","article_text","content_text").contains(name)&&!t.isTextSelectable()){selectable.putIfAbsent(t,false);t.setTextIsSelectable(true);event("reading:selectable","native text");}
+                    if(((enabled("read_select")&&Set.of("article_content","article_body","article_text","content_text").contains(name))||(enabled("read_comment_select")&&Set.of("comment_content","comment_text","comment_text_content").contains(name)))&&!t.isTextSelectable()){selectable.putIfAbsent(t,false);t.setTextIsSelectable(true);event("reading:selectable","native text");}
                 }
                 if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount()&&queue.size()<500;i++)queue.add(g.getChildAt(i));
             }return r;
         });
     }
     private void installPlayback(){
+        // Only the user's local preference; retain official server availability, scene and audio-focus guards.
+        register("background:user-setting",new Spec("com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$Impl","isBackgroundPlayByUser",boolean.class),null,(c,r)->{
+            if(enabled("background_play")&&!Boolean.TRUE.equals(r)){event("background:local-enabled","native user preference");return true;}return r;
+        });
+        register("background:effective",new Spec("com.bytedance.video.shortvideo.ShortVideoSettingsManager","isBackgroundPlayEnabled",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:effective",String.valueOf(r));return r;});
+        String ms="com.android.bytedance.player.background.mediasession.MediaSessionManager";
+        register("media:register-video",new Spec(ms,"registerVideo",void.class,"android.content.Context","X.SuH","X.SuL"),null,(c,r)->{event("media:register-video","native media session");return r;});
+        register("media:register-series",new Spec(ms,"registerSeriesVideo",void.class,"android.content.Context","X.SuH","X.SuN"),null,(c,r)->{event("media:register-series","native media session");return r;});
+        register("media:register-single",new Spec(ms,"registerSingleVideo",void.class,"android.content.Context","X.SuH","X.SuI"),null,(c,r)->{event("media:register-single","native media session");return r;});
         // Observe native background state; do not forge service state or enable an unverified paid capability.
         register("background:state",new Spec(BG,"isBackgroundPlayNow",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:state",String.valueOf(r));return r;});
         register("background:switch",new Spec(BG,"onSwitchChange",void.class,"boolean","android.content.Context","boolean"),null,(c,r)->{event("background:switch","native state changed");return r;});

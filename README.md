@@ -4,3 +4,6 @@ Modern LSPosed API 102 module for 今日头条 17.6.9, com.yagay.ytoutiao, offic
 Seven development areas advanced, not feature-complete. Information feed and scoped short-video ad candidates, article ads, splash container hide, selected content card filters, tabs/channels, native text selection, persistent signature markers, bounded repair, common UI and optional root diagnostic ZIP. Search ad and native background/audio focus are diagnostic probes only. Full scope and method-body evidence: [STATUS](docs/STATUS.md).
 Enable module and official host in LSPosed, select switches and save, force-stop host once. Test experimental rules individually; disable a rule and restart if needed. Logs tagged YToutiao; export ZIP through settings.
 Build: JDK17, Gradle 9.4.1, Android SDK37.0, python3 tools/checkout_common.py; gradle :app:testDebugUnitTest :app:assembleDebug. No original APK redistributed. Compilation and physical device verification required.
+
+## 0.4.0-integration
+Search middle page banner/top-bar eligibility, feed ad autoplay, search autoplay, author UID, product-bearing thread, mine-page containers, native background preference and media registration diagnostics, comment selection candidate. See docs/STATUS.md. CI manual only during development; no build or device validation performed.
