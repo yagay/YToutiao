@@ -1,1 +1,1 @@
-0.11.0 common catalog and diagnostics migration
+0.11.0 — common 0.1.29 navigation callback fix
