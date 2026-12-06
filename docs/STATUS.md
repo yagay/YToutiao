@@ -57,3 +57,5 @@ YCommon 0.2.2: adopts typed settings write and callback ownership corrections. Y
 0.2.4 uses the shared merge-import difference planner; backup restore and reset preview changed option names and Boolean transitions without displaying private filter text. Host playback and cleanup behavior unchanged.
 
 0.2.6: explicit notification opt-in with immutable settings Activity shortcuts; enable/disable and Root restart require confirmation. No resident service. Navigation inventory and bounded atomic storage use common helpers, preserving the existing host UID and APK version checks. Dependency-aware settings preserve saved values and allow disabling checked children. Unknown runtime evidence does not imply unsupported. No Xhongguo-specific hooks imported.
+
+0.16.0: adopts the Xhongguo-style dashboard layout, fixed toolbar and feature tree with independent search, nested routes hiding bottom navigation, cleanup checkboxes, direct cards and concise settings titles. All 53 function switches and 8 rule strings are preserved. No host hook changes. Visual parity still requires on-device verification.

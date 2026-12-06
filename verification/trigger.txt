@@ -1,1 +1,1 @@
-YCommon 0.2.6 — shared management, min-API-safe collection and disconnected notification handling
+0.16.0 — Xhongguo dashboard, feature tree and shared row style
