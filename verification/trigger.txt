@@ -1,1 +1,1 @@
-0.17.0 — nested module catalog, structured diagnostics, shared dialogs and lifecycle
+0.17.0 — category reset, structured evidence notes, save status and public release metadata check

@@ -63,3 +63,5 @@ YCommon 0.2.2: adopts typed settings write and callback ownership corrections. Y
 0.2.8 layout refinement: status and tools use the same dashboard cards/section headers, real installed-version data, action summaries, icons, trailing appearance values and danger styles. No host rules changed.
 
 0.17.0: UI now uses nested catalog routes, shared structured diagnostics, searchable menu selection and ordering, backup diff cards, local appearance and position, guarded preference listener and save status. Actual in-host settings panel and update feed require a verified write channel/release policy and remain deferred. Host behavior unchanged.
+
+Common 0.2.10: category reset keeps other categories unchanged, includes corresponding navigation rule strings; recent diagnostic state shown in settings and search; manual public GitHub Release version check (no APK download/installation), with explicit Internet permission. No in-host settings panel entry until a verified native entry and authorized writing path are available.

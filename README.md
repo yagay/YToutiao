@@ -44,3 +44,5 @@ Uses YCommon 0.2.0 neutral base: explicit settings capabilities, host-supplied l
 
 ## 0.17.0
 Common 0.2.9 dashboard and nested feature/module categories, appearance/entry/diagnostic search, default favorites, remembered position, guarded external preference refresh, structured runtime evidence and shared selection/order/backup dialogs. Explicit Root stop/restart. No host hook change. No unverified update feed or in-host panel entry added.
+
+0.17.0 refinement: optional remembered navigation, per-category restore, live evidence notes, and user-triggered release metadata check. No automatic update installation.

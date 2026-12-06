@@ -16,6 +16,8 @@ public final class SettingsActivity extends Activity {
     private SharedPreferences appearance;
     private boolean restoringSettings;
     private boolean appearancePending;
+    private boolean checkingUpdate;
+    private String moduleVersion="0.17.0-unified-ui";
     private CommonSettingsRow rootRow;
     private TextView evidenceSummary;
     private String rootResult="尚未检测";
@@ -72,12 +74,13 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";}catch(Exception ignored){}
-        String moduleVersion="0.17.0-unified-ui";
+        moduleVersion="0.17.0-unified-ui";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.dashboardHome("Y头条","模块 "+moduleVersion,icon,
             prefs==null?"等待 LSPosed 连接":"Hook 待验证",prefs!=null,"今日头条",installed+" · 候选适配 17.6.9",
-            this::openHost,this::restartHost,this::exportZip,this::render);
+            this::openHost,this::restartHost,this::exportZip,this::refreshConnection);
+        line(root,"检查模块更新","从公开 GitHub Release 查询","refresh","",false,this::checkModuleUpdate);
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);addAppearance(catalog.directGroup(3,"模块外观"));button(root,"打开今日头条",this::openHost);catalog.finishCatalog();listenPreferences();return;}
         toggle(root,"enabled","模块总开关");
         catalog.category("ads","广告清理","信息流、开屏、文章、短视频与搜索广告","shield");
@@ -99,10 +102,10 @@ public final class SettingsActivity extends Activity {
         catalog.searchableAction(entryGroup,"action_position","记住上次浏览位置","恢复分类及滚动位置","status",appearance.getBoolean("remember_position",true)?"开启":"关闭",this::configurePosition);
         catalog.subcategory("interface","navigation","底部导航与频道","自动扫描、隐藏及排序","panel-bottom");
         catalog.subcategory("interface","mine","我的页面","推广、直播、音频及收藏入口","grid");
-        LinearLayout adPolicy=catalog.pageDirectGroup("ads");toggle(adPolicy,"ads_master","广告清理总开关");
-        LinearLayout ads=catalog.pageGroup("ads","广告容器与卡片","清理已识别的原生广告","shield");toggle(ads,"feed_ads","信息流广告");toggle(ads,"splash_ads","开屏容器隐藏（实验）");toggle(ads,"article_ads","文章广告（实验，重启恢复）");toggle(ads,"video_ads","短视频广告卡片（实验）");LinearLayout searchAds=catalog.pageGroup("ads","搜索广告","原生搜索与网页规则","search");toggle(searchAds,"search_ads","搜索页横幅及顶部广告");toggle(searchAds,"search_web_ads","搜索网页广告标记过滤（实验）");input(searchAds,"search_selectors","每行一个已确认的 CSS 选择器，例如 .ad-card 或 [data-is-ad=\"1\"]");LinearLayout videoAds=catalog.pageGroup("ads","播放与相关推荐","广告自动播放及视频详情","play");toggle(videoAds,"ad_autoplay","禁止信息流广告自动播放");toggle(videoAds,"video_related_ads","视频相关推荐广告");
-        LinearLayout content=catalog.pageGroup("content","内容类型","按已识别的数据模型过滤","filter");toggle(content,"live","直播");toggle(content,"video","视频");toggle(content,"wenda","问答");toggle(content,"series","系列视频（包含短剧，不保证仅短剧）");toggle(content,"novel","小说历史卡片");toggle(content,"short_video","短视频");toggle(content,"drama","热门短剧卡片");LinearLayout cards=catalog.subsection(content,"推荐卡片","grid");toggle(cards,"red_packet","红包卡片");toggle(cards,"follow_cards","推荐关注卡片（实验）");toggle(cards,"commerce_cards","电商组合及问卷卡片（实验）");toggle(cards,"products","含商品列表的微头条");
-        LinearLayout keywords=catalog.pageGroup("content","关键词与作者","自定义标题、作者及 UID 匹配","search");toggle(keywords,"keywords_enabled","标题关键词");input(keywords,"keywords","每行一个关键词");toggle(keywords,"authors_enabled","作者昵称关键词");input(keywords,"authors","每行一个昵称关键词");toggle(keywords,"author_ids_enabled","作者 UID 精确过滤");input(keywords,"author_ids","每行一个 UID");toggle(keywords,"allow_empty","允许整页过滤为空");
+        LinearLayout adPolicy=named(catalog.pageDirectGroup("ads"),"广告清理");toggle(adPolicy,"ads_master","广告清理总开关");
+        LinearLayout ads=named(catalog.pageGroup("ads","广告容器与卡片","清理已识别的原生广告","shield"),"广告容器与卡片");toggle(ads,"feed_ads","信息流广告");toggle(ads,"splash_ads","开屏容器隐藏（实验）");toggle(ads,"article_ads","文章广告（实验，重启恢复）");toggle(ads,"video_ads","短视频广告卡片（实验）");LinearLayout searchAds=named(catalog.pageGroup("ads","搜索广告","原生搜索与网页规则","search"),"搜索广告");toggle(searchAds,"search_ads","搜索页横幅及顶部广告");toggle(searchAds,"search_web_ads","搜索网页广告标记过滤（实验）");input(searchAds,"search_selectors","每行一个已确认的 CSS 选择器，例如 .ad-card 或 [data-is-ad=\"1\"]");LinearLayout videoAds=named(catalog.pageGroup("ads","播放与相关推荐","广告自动播放及视频详情","play"),"播放与相关推荐");toggle(videoAds,"ad_autoplay","禁止信息流广告自动播放");toggle(videoAds,"video_related_ads","视频相关推荐广告");
+        LinearLayout content=named(catalog.pageGroup("content","内容类型","按已识别的数据模型过滤","filter"),"内容类型");toggle(content,"live","直播");toggle(content,"video","视频");toggle(content,"wenda","问答");toggle(content,"series","系列视频（包含短剧，不保证仅短剧）");toggle(content,"novel","小说历史卡片");toggle(content,"short_video","短视频");toggle(content,"drama","热门短剧卡片");LinearLayout cards=named(catalog.subsection(content,"推荐卡片","grid"),"推荐卡片");toggle(cards,"red_packet","红包卡片");toggle(cards,"follow_cards","推荐关注卡片（实验）");toggle(cards,"commerce_cards","电商组合及问卷卡片（实验）");toggle(cards,"products","含商品列表的微头条");
+        LinearLayout keywords=named(catalog.pageGroup("content","关键词与作者","自定义标题、作者及 UID 匹配","search"),"关键词与作者");toggle(keywords,"keywords_enabled","标题关键词");input(keywords,"keywords","每行一个关键词");toggle(keywords,"authors_enabled","作者昵称关键词");input(keywords,"authors","每行一个昵称关键词");toggle(keywords,"author_ids_enabled","作者 UID 精确过滤");input(keywords,"author_ids","每行一个 UID");toggle(keywords,"allow_empty","允许整页过滤为空");
         LinearLayout nav=named(catalog.pageDirectGroup("navigation"),"界面清理 · 导航与频道");
         scanStatus=new TextView(this);scanStatus.setTextColor(theme.getSecondary());scanStatus.setText("打开今日头条首页后自动扫描");nav.addView(scanStatus);
         toggle(nav,"tabs_enabled","底部导航过滤（实验）");backing("tabs");catalog.searchableAction(nav,"action_tabs","选择隐藏的底部导航","从自动扫描结果选择","grid","",()->chooseScan("tabs"));
@@ -111,9 +114,9 @@ public final class SettingsActivity extends Activity {
         button(nav,"刷新自动扫描列表",()->readScan(false,()->Toast.makeText(this,scanSnapshot==null?"尚无扫描结果，请打开头条首页":"已刷新扫描列表",Toast.LENGTH_SHORT).show()));
         button(nav,"读取宿主扫描缓存（可选 Root）",()->readScan(true,null));
         LinearLayout mine=named(catalog.pageDirectGroup("mine"),"界面清理 · 我的页面");toggle(mine,"mine_mall","商城及电商直播卡");toggle(mine,"mine_coin","金币／红包卡片");toggle(mine,"mine_banner","横幅推广");toggle(mine,"mine_brand","顶部品牌广告");toggle(mine,"mine_carousel","营销轮播");toggle(mine,"mine_ai","AI 入口");toggle(mine,"mine_audio","听书／音频卡片");toggle(mine,"mine_live","直播卡片");toggle(mine,"mine_playlet","短剧收藏卡片");
-        LinearLayout playback=catalog.pageGroup("playback","后台与系统媒体","保留原生场景、音频焦点及权限","play");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"background_avoid_technical_pause","官方后台可用时关闭技术性自动暂停（实验）");toggle(playback,"system_media","启用官方系统媒体连接（实验）");LinearLayout gestures=catalog.pageGroup("playback","手势与小窗","官方长按、半屏进度及小窗选项","tune");toggle(gestures,"gesture_speed","开启官方长按倍速手势");toggle(gestures,"gesture_half_progress","开启半屏进度手势");toggle(gestures,"window_all_pages","开放官方小窗页面配置（不绕过权限）");
-        LinearLayout video=catalog.pageGroup("playback","播放行为","自动播放、默认倍速及相关推荐","play");toggle(video,"search_autoplay","禁止搜索视频自动播放");toggle(video,"video_no_auto_next","关闭官方自动播放下一条");toggle(video,"default_speed_enabled","默认倍速（传统播放器，实验）");input(video,"default_speed","输入 0.5–3，如 1.25");toggle(video,"video_related_live","隐藏视频相关推荐直播");
-        LinearLayout reading=catalog.pageGroup("reading","文字选择","原生正文、评论及网页文本","text");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","评论／回复文字选择（原生绑定，实验）");toggle(reading,"search_web_select","搜索网页系统文字选择（实验）");LinearLayout related=catalog.pageGroup("reading","相关推荐","原生文章相关推荐容器","grid");toggle(related,"article_related","隐藏文章相关推荐（原生组件）");
+        LinearLayout playback=named(catalog.pageGroup("playback","后台与系统媒体","保留原生场景、音频焦点及权限","play"),"后台与系统媒体");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"background_avoid_technical_pause","官方后台可用时关闭技术性自动暂停（实验）");toggle(playback,"system_media","启用官方系统媒体连接（实验）");LinearLayout gestures=named(catalog.pageGroup("playback","手势与小窗","官方长按、半屏进度及小窗选项","tune"),"手势与小窗");toggle(gestures,"gesture_speed","开启官方长按倍速手势");toggle(gestures,"gesture_half_progress","开启半屏进度手势");toggle(gestures,"window_all_pages","开放官方小窗页面配置（不绕过权限）");
+        LinearLayout video=named(catalog.pageGroup("playback","播放行为","自动播放、默认倍速及相关推荐","play"),"播放行为");toggle(video,"search_autoplay","禁止搜索视频自动播放");toggle(video,"video_no_auto_next","关闭官方自动播放下一条");toggle(video,"default_speed_enabled","默认倍速（传统播放器，实验）");input(video,"default_speed","输入 0.5–3，如 1.25");toggle(video,"video_related_live","隐藏视频相关推荐直播");
+        LinearLayout reading=named(catalog.pageGroup("reading","文字选择","原生正文、评论及网页文本","text"),"文字选择");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","评论／回复文字选择（原生绑定，实验）");toggle(reading,"search_web_select","搜索网页系统文字选择（实验）");LinearLayout related=named(catalog.pageGroup("reading","相关推荐","原生文章相关推荐容器","grid"),"相关推荐");toggle(related,"article_related","隐藏文章相关推荐（原生组件）");
         label(catalog.content(2),"展示最近的运行证据，不代表进程此刻仍在线。",12);
         LinearLayout device=catalog.directGroup(2,"设备与模块");
         rootRow=new CommonSettingsRow(theme,"Root 权限",false,theme.getCompact(),false);
@@ -145,6 +148,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout moduleTools=catalog.directGroup(3,"模块设置");
         line(moduleTools,"模块外观","主题、颜色和密度","display","",false,()->catalog.openCategory("appearance"));
         line(moduleTools,"模块入口","通知栏及桌面入口","grid","",false,()->catalog.openCategory("entry"));
+        line(moduleTools,"检查模块更新","公开正式 Release","refresh","",false,this::checkModuleUpdate);
         LinearLayout host=catalog.directGroup(3,"进程管理");
         line(host,"打开今日头条","","play","",false,this::openHost);
         line(host,"重新启动今日头条","需要 Root，不清除账号或缓存","refresh","",true,this::restartHost);
@@ -160,6 +164,7 @@ public final class SettingsActivity extends Activity {
         catalog.featureMeta("feed_ads","广告 推广 信息流","");catalog.featureMeta("tabs_enabled","底栏 导航 菜单","实验功能 · 需实际验证");
         catalog.featureMeta("channels_enabled","频道 标签 栏目","实验功能 · 需实际验证");
         catalog.featureMeta("article_ads","文章 正文 广告","实验功能 · 重启宿主恢复");
+        catalog.onCategoryReset(this::resetCategory);
         catalog.finishCatalog();catalog.setOnDraftChanged(this::save);listenPreferences();
         label(catalog.content(2),"更改后自动保存。Hook 注册不等于已实际生效，新增功能仍需真机验证。",12);
     }
@@ -215,19 +220,26 @@ public final class SettingsActivity extends Activity {
     private void save(){if(restoringSettings)return;try{
         if(prefs==null||ToutiaoApp.service==null)throw new IllegalStateException("framework disconnected");
         if(switches.get("default_speed_enabled").isChecked()&&!Float.isFinite(PlaybackPolicy.speed(inputs.get("default_speed").getText().toString()))){
-            Toast.makeText(this,"默认倍速必须为 0.5–3",Toast.LENGTH_LONG).show();return;
+            catalog.reportSaveFailure();Toast.makeText(this,"默认倍速必须为 0.5–3",Toast.LENGTH_LONG).show();return;
         }
         if(switches.get("search_web_ads").isChecked()){
             String raw=inputs.get("search_selectors").getText().toString();
             if(Rules.lines(raw).size()!=WebEnhancements.rules(raw).size()){
-                Toast.makeText(this,"网页选择器含不支持的规则或超过 30 条，请检查",Toast.LENGTH_LONG).show();return;
+                catalog.reportSaveFailure();Toast.makeText(this,"网页选择器含不支持的规则或超过 30 条，请检查",Toast.LENGTH_LONG).show();return;
             }
         }
         catalog.saveDraftAsync(prefs,switches,inputs,ok->{
             if(isDestroyed()||isFinishing())return;
             if(!ok)Toast.makeText(this,"保存失败，可在工具中重试",Toast.LENGTH_LONG).show();
-            if(ok){refreshNotification(false);if(appearancePending&&!catalog.isSaving()){appearancePending=false;refreshAppearance();}}
-        });}catch(Exception e){Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
+            if(ok){
+                refreshNotification(false);
+                // Let the old catalog finish draining any queued batch before rebinding.
+                catalog.getView().post(()->{
+                    if(isDestroyed()||isFinishing()||catalog.isSaving()||catalog.hasUnsavedChanges())return;
+                    if(appearancePending){appearancePending=false;refreshAppearance();}else refreshExternal();
+                });
+            }
+        });}catch(Exception e){if(catalog!=null)catalog.reportSaveFailure();Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
     private void addAppearance(LinearLayout appearanceGroup){
         String[] themes={"跟随系统","浅色","深色","纯黑"};
         int selected=Math.max(0,Math.min(3,appearance.getInt("ui_theme",0)));
@@ -254,6 +266,36 @@ public final class SettingsActivity extends Activity {
         });
     }
     private void changeAppearance(String key,int value){if(appearance.edit().putInt(key,value).commit())refreshAppearance();}
+    private void refreshConnection(){
+        if(catalog!=null&&prefs!=null){
+            catalog.flushDraft();
+            if(catalog.isSaving()||catalog.hasUnsavedChanges()){Toast.makeText(this,"请先完成设置保存",Toast.LENGTH_SHORT).show();return;}
+        }
+        render();
+    }
+    private void checkModuleUpdate(){
+        if(checkingUpdate)return;checkingUpdate=true;
+        Toast.makeText(this,"正在检查公开发布版本…",Toast.LENGTH_SHORT).show();
+        String current=moduleVersion;
+        new Thread(()->{
+            var result=com.yagay.common.CommonReleaseCheck.check("yagay/YToutiao",current);
+            runOnUiThread(()->{
+                checkingUpdate=false;if(isDestroyed()||isFinishing())return;
+                String message=switch(result.getStatus()){
+                    case AVAILABLE->"发现正式发布版本 "+result.getTag()+"。当前 "+current+"。";
+                    case CURRENT->"未发现版本号更新的正式发布。当前 "+current+"，发布 "+result.getTag()+"。";
+                    case NO_RELEASE->"未查询到公开正式 Release；不会将 Debug 构建当作更新。";
+                    case UNKNOWN_VERSION->"发布标签与当前版本无法可靠比较。发布 "+result.getTag()+"。";
+                    case FAILED->"查询失败，请检查网络或打开发布页面。";
+                };
+                var builder=new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("模块更新").setMessage(message+"\n仅查询版本信息，不自动下载或安装。")
+                    .setNegativeButton("关闭",null).setPositiveButton("查看发布页面",(dialog,w)->{
+                        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/yagay/YToutiao/releases")));}catch(Exception ignored){Toast.makeText(this,"无法打开发布页面",Toast.LENGTH_SHORT).show();}
+                    });
+                com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(builder,theme);
+            });
+        },"YToutiao-update").start();
+    }
     private void refreshAppearance(){
         if(catalog!=null){
             catalog.flushDraft();
@@ -402,6 +444,15 @@ public final class SettingsActivity extends Activity {
         CommonDetailDialogs.confirm(theme,heading+" · "+keys.size()+" 项变化","保留账号、缓存、扫描记录、诊断记录和外观；未包含的设置保持不变。",details,()->{if(prefs!=null)applyDraft(values);});
     }
     private void resetSettings(){confirmTransfer(SettingsTransfer.defaults(),"恢复默认功能设置");}
+    private void resetCategory(String page){
+        Set<String> keys=new LinkedHashSet<>(catalog.categoryKeys(page));
+        if(keys.contains("tabs_enabled"))keys.add("tabs");
+        if(keys.contains("channels_enabled"))keys.add("channels");
+        if(keys.contains("channel_sort"))keys.add("channel_order");
+        Map<String,Object> defaults=new LinkedHashMap<>();
+        SettingsTransfer.defaults().forEach((k,v)->{if(keys.contains(k))defaults.put(k,v);});
+        confirmTransfer(defaults,"恢复本分类默认设置");
+    }
     private void handleBackup(int request,android.net.Uri uri){
         if(request==BACKUP_EXPORT){
             Map<String,Object> draft=collectDraft();
@@ -527,12 +578,14 @@ public final class SettingsActivity extends Activity {
                         List<CommonDetailDialogs.Detail> details=new ArrayList<>();Map<String,Integer> counts=new LinkedHashMap<>();
                         for(var row:rows){
                             String state=stateTitle(row.state());counts.merge(state,1,Integer::sum);
+                            catalog.featureEvidence(row.key(),"最近检测："+state);
                             Map<String,Long> n=row.counters();
                             details.add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),
                                 "注册 "+n.getOrDefault("registered",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)));
                         }
                         StringJoiner summary=new StringJoiner(" · ");counts.forEach((key,count)->summary.add(key+" "+count));
                         if(evidenceSummary!=null)evidenceSummary.setText(summary.toString());
+                        catalog.refreshEvidence();
                         catalog.updateDashboardStatus("今日头条","已读取运行证据",prefs!=null,true);
                         CommonDetailDialogs.details(theme,"功能检测 · "+rows.size()+" 项","最近快照不代表当前进程在线，也不代表实际可见效果。",details,true);
                     });
