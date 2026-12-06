@@ -24,7 +24,7 @@ public final class SettingsActivity extends Activity {
         var frame=com.yagay.xhongguo.ui.CommonSettingsPage.list(theme,16,24,true,false);root=frame.getContent();setContentView(frame.getScroll());
         root.setOnApplyWindowInsetsListener((v,insets)->{var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(16),bars.top+dp(16),dp(16),bars.bottom+dp(24));return insets;});root.requestApplyInsets();
         label(root,"YToutiao · Y头条",25);
-        label(root,"0.9.0-verification · 今日头条 17.6.9 候选适配",14);
+        label(root,"0.10.0-diagnostics · 今日头条 17.6.9 候选适配",14);
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
@@ -35,7 +35,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout mine=group("我的页面清理");toggle(mine,"mine_mall","商城及电商直播卡");toggle(mine,"mine_coin","金币／红包卡片");toggle(mine,"mine_banner","横幅推广");toggle(mine,"mine_brand","顶部品牌广告");toggle(mine,"mine_carousel","营销轮播");toggle(mine,"mine_ai","AI 入口");toggle(mine,"mine_audio","听书／音频卡片");toggle(mine,"mine_live","直播卡片");toggle(mine,"mine_playlet","短剧收藏卡片");
         LinearLayout playback=group("播放增强");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"background_avoid_technical_pause","官方后台可用时关闭技术性自动暂停（实验）");toggle(playback,"system_media","启用官方系统媒体连接（实验）");toggle(playback,"gesture_speed","开启官方长按倍速手势");toggle(playback,"gesture_half_progress","开启半屏进度手势");toggle(playback,"window_all_pages","开放官方小窗页面配置（不绕过权限）");toggle(playback,"search_autoplay","禁止搜索视频自动播放");toggle(playback,"video_no_auto_next","关闭官方自动播放下一条");toggle(playback,"default_speed_enabled","默认倍速（传统播放器，实验）");input(playback,"default_speed","输入 0.5–3，如 1.25");toggle(playback,"video_related_live","隐藏视频相关推荐直播");
         LinearLayout reading=group("阅读增强");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","评论／回复文字选择（原生绑定，实验）");toggle(reading,"search_web_select","搜索网页系统文字选择（实验）");toggle(reading,"article_related","隐藏文章相关推荐（原生组件）");
-        LinearLayout debug=group("诊断");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"导出配置诊断",this::export);button(debug,"导出诊断 ZIP（可选 Root 日志）",this::exportZip);
+        LinearLayout debug=group("诊断");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"查看功能诊断状态（Root）",this::showDiagnosticStatus);button(debug,"开始新的诊断测试",this::clearDiagnostics);button(debug,"导出配置诊断",this::export);button(debug,"导出完整诊断 ZIP",this::exportZip);
         button(root,"保存全部设置",this::save);
         label(root,"搜索网页规则只作用于官方搜索 URL；原生媒体与小窗保留权限、场景及音频焦点。所有新增功能均为待设备验证的候选。",14);
     }
@@ -85,32 +85,70 @@ public final class SettingsActivity extends Activity {
                 Toast.makeText(this,"已填入草稿，请保存设置",Toast.LENGTH_SHORT).show();
             }).show();
     }
+    private String diagnosticEpoch(){try{return prefs==null?"initial":prefs.getString("diagnostic_epoch","initial");}catch(Exception e){return "initial";}}
+    private String hostDataDir(){
+        try{return getPackageManager().getApplicationInfo("com.ss.android.article.news",0).dataDir;}catch(Exception e){return null;}
+    }
+    private void clearDiagnostics(){
+        new android.app.AlertDialog.Builder(this).setTitle("开始新的诊断测试")
+            .setMessage("重置 YToutiao 本次功能计数和诊断快照，不清除系统 Logcat，也不改变功能设置。宿主停止时下次启动生效。")
+            .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
+                try{if(prefs==null||!prefs.edit().putString("diagnostic_epoch",UUID.randomUUID().toString()).commit())throw new IllegalStateException();
+                    Toast.makeText(this,"已建立新测试标记，请打开头条复现问题",Toast.LENGTH_LONG).show();
+                }catch(Exception e){Toast.makeText(this,"无法写入诊断标记",Toast.LENGTH_LONG).show();}
+            }).show();
+    }
+    private String featuresOnly(String report){
+        int start=report.indexOf("[features]"),end=report.indexOf("[routes]");
+        return start>=0&&end>start?report.substring(start,end):report;
+    }
+    private void showDiagnosticStatus(){
+        new android.app.AlertDialog.Builder(this).setTitle("读取功能诊断")
+            .setMessage("读取今日头条私有目录中 YToutiao 的结构化诊断快照，需要 Root。最多约 5 秒刷新间隔；功能命中不代表界面效果已验证。")
+            .setNegativeButton("取消",null).setPositiveButton("读取",(d,w)->{
+                String epoch=diagnosticEpoch(),path=hostDataDir();
+                new Thread(()->{
+                    String content=featuresOnly(RootLog.snapshot(path,"current.txt",epoch));
+                    runOnUiThread(()->{
+                        if(isFinishing()||isDestroyed())return;
+                        TextView t=new TextView(this);t.setTextIsSelectable(true);t.setText(content);t.setPadding(dp(12),dp(12),dp(12),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(t);
+                        new android.app.AlertDialog.Builder(this).setTitle("52 项功能状态").setView(scroll).setPositiveButton("关闭",null).show();
+                    });
+                },"YToutiao-status").start();
+            }).show();
+    }
     private static final int ZIP_REQUEST=77;
     private volatile boolean includeRoot;
     private void exportZip(){
         new android.app.AlertDialog.Builder(this).setTitle("导出诊断 ZIP")
-            .setMessage("可选读取 Root 权限下最近的 YToutiao 专用日志。不会上传或主动读取其他应用日志。请检查报告后再分享。")
-            .setNegativeButton("取消",null).setNeutralButton("仅配置",(d,w)->chooseZip(false)).setPositiveButton("配置及 Root 日志",(d,w)->chooseZip(true)).show();
+            .setMessage("完整模式使用 Root 读取当前及上次宿主结构化快照、最近 YToutiao 标签日志；仅配置模式不需要 Root。原始 Logcat 可能含历史测试记录。不会上传。分享前请检查报告。")
+            .setNegativeButton("取消",null).setNeutralButton("仅配置",(d,w)->chooseZip(false)).setPositiveButton("完整诊断（Root）",(d,w)->chooseZip(true)).show();
     }
     private void chooseZip(boolean rootLogs){includeRoot=rootLogs;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"YToutiao-diagnostic-"+System.currentTimeMillis()+".zip");startActivityForResult(i,ZIP_REQUEST);}
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request!=ZIP_REQUEST||result!=RESULT_OK||data==null||data.getData()==null)return;
         android.net.Uri dest=data.getData();boolean rootLogs=includeRoot;String configText=configReport();
+        String epoch=diagnosticEpoch(),path=hostDataDir();
         new Thread(()->{
             java.util.Map<String,String> report=new java.util.LinkedHashMap<>();report.put("config.txt",configText);
+            String current=rootLogs?RootLog.snapshot(path,"current.txt",epoch):"Root not requested; host evidence not available.";
+            report.put("feature-status.txt",featuresOnly(current));
+            report.put("host/current.txt",current);
+            report.put("host/previous.txt",rootLogs?RootLog.snapshot(path,"previous.txt",epoch):"Root not requested");
             report.put("runtime.txt",rootLogs?RootLog.read():"Root log not requested");
+            report.put("README.txt","Structured snapshots are periodic checkpoints, not exact crash traces. MODULE_CHANGE_RECORDED means module operation only, not confirmed visible effect. Raw logcat may include earlier epochs. No user keywords, titles, author names or rule text in structured files.\n");
             try(java.io.OutputStream out=getContentResolver().openOutputStream(dest,"w")){
-                if(out==null)throw new java.io.IOException("output unavailable");com.yagay.common.ReportZip.write(out,report);
+                if(out==null)throw new java.io.IOException("output unavailable");com.yagay.common.ReportZip.writeTree(out,report);
                 runOnUiThread(()->Toast.makeText(this,"诊断已保存",Toast.LENGTH_SHORT).show());
             }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"导出失败",Toast.LENGTH_SHORT).show());}
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.9.0-verification\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.10.0-diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,false)).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.9.0-verification\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.10.0-diagnostics\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }

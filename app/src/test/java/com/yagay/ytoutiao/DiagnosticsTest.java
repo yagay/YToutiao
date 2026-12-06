@@ -1,0 +1,31 @@
+package com.yagay.ytoutiao;
+import org.junit.Test;
+import java.util.*;
+import static org.junit.Assert.*;
+public class DiagnosticsTest {
+    @Test public void everyNonPolicyFlagHasRoute(){
+        Set<String> covered=new HashSet<>(DiagnosticCatalog.POLICIES);
+        for(String route:List.of("feed:main","mine_mall:bind","mine_coin:bind","mine_banner:bind","mine_brand:bind","mine_carousel:bind","mine_ai:bind","mine_audio:bind","mine_live:bind","mine_playlet:bind","article_related:bind","video_related_live:bind","video-related:gate","detail:traditional","splash","search-web:draw","search:banner","ads:feed-autoplay","search:autoplay","tabs","channels","reading:select","comment:bind","media:system-connect","background:user-setting","background:native-pause-option","window:all-pages","gesture:half-progress","gesture:long-speed","video:prepare-speed","video:auto-next"))
+            covered.addAll(DiagnosticCatalog.features(route));
+        assertEquals(Set.of(Rules.FLAGS),covered);
+    }
+    @Test public void statesDoNotConfuseHookWithEffect(){
+        assertEquals("REGISTERED_NOT_TRIGGERED",DiagnosticCatalog.state(true,true,false,1,0,0,0,0,0));
+        assertEquals("TRIGGERED_NO_CHANGE_EVIDENCE",DiagnosticCatalog.state(true,true,false,1,0,10,0,0,0));
+        assertEquals("MODULE_CHANGE_RECORDED",DiagnosticCatalog.state(true,true,false,1,0,10,1,0,0));
+        assertEquals("MASTER_DISABLED",DiagnosticCatalog.state(true,false,false,1,0,10,1,0,0));
+        assertEquals("ISOLATED",DiagnosticCatalog.state(true,true,false,1,0,10,0,3,1));
+    }
+    @Test public void feedEvidenceIndependent(){
+        var cfg=new Rules.Config(true,true,false,false,false,"x","",false);
+        var snap=new Rules.Snapshot(cfg,Set.of("drama"),Set.of("123"),Set.of("x"),Set.of());
+        assertEquals(Set.of("feed_ads","drama","author_ids_enabled","keywords_enabled"),snap.matchKeys(new Rules.Item(true,true,false,false,false,"X","",Set.of("drama"),"123")));
+        assertTrue(snap.matchKeys(new Rules.Item(false,true,false,false,false,"X","",Set.of("drama"),"123")).isEmpty());
+    }
+    @Test public void resetPreservesRegistrationButClearsEvidence(){
+        Diagnostics d=new Diagnostics();d.declared("splash","contract");d.registered("splash","contract",false);d.begin("splash");d.finish("splash",1000,true,true);
+        assertTrue(d.report(k->true,"a","","").contains("splash_ads\tMODULE_CHANGE_RECORDED"));
+        d.clear();
+        assertTrue(d.report(k->true,"b","","").contains("splash_ads\tREGISTERED_NOT_TRIGGERED"));
+    }
+}

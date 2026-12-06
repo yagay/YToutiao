@@ -22,3 +22,6 @@ Short-video response interception resolves the actual IFeedResponse implementati
 
 ## 0.9.0-verification
 Seven-batch source regression pass: settings, feed filtering, navigation, reading, native playback, speed ownership, resolver/cache performance. [Verification matrix](docs/VERIFICATION-7.md). One-shot CI on verification trigger path; standard Debug workflow stays manual. Device verification remains required.
+
+## 0.10.0-diagnostics
+52 feature status rows, bounded structured evidence, route timing in detailed mode, rolling host-private snapshots, new-test epoch, full diagnostic ZIP with current/previous reports and optional root logcat. [Diagnostics guide](docs/DIAGNOSTICS.md).

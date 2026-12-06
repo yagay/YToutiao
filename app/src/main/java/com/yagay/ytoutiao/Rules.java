@@ -18,6 +18,19 @@ final class Rules {
     static final Set<String> CONTENT_TYPES=Set.of("video_ads","live","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products");
     record Snapshot(Config config,Set<String> contentTypes,Set<String> authorIds,Set<String> keywords,Set<String> authors){
         boolean active(){return config.enabled()&&(config.ads()||config.live()||config.video()||config.wenda()||!contentTypes.isEmpty()||!authorIds.isEmpty()||!keywords.isEmpty()||!authors.isEmpty());}
+        Set<String> matchKeys(Item i){
+            if(!active()||!i.recognized())return Set.of();
+            Set<String> out=new LinkedHashSet<>();
+            if(config.ads()&&i.ad())out.add("feed_ads");
+            if(config.live()&&i.live())out.add("live");
+            if(config.video()&&i.video())out.add("video");
+            if(config.wenda()&&i.wenda())out.add("wenda");
+            for(String type:i.types())if(contentTypes.contains(type))out.add(type);
+            if(!i.authorId().isEmpty()&&authorIds.contains(i.authorId()))out.add("author_ids_enabled");
+            if(containsCompiled(i.title(),keywords))out.add("keywords_enabled");
+            if(containsCompiled(i.author(),authors))out.add("authors_enabled");
+            return out;
+        }
         boolean matches(Item i){
             if(!active()||!i.recognized())return false;
             return (config.ads()&&i.ad())||(config.live()&&i.live())||(config.video()&&i.video())||(config.wenda()&&i.wenda())||

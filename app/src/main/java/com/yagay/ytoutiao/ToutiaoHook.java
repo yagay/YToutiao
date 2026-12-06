@@ -46,6 +46,10 @@ public final class ToutiaoHook extends XposedModule {
     private final CommentSelection commentSelection=new CommentSelection(this::enabled,this::event);
     private final Map<String,Method> resolutions=new ConcurrentHashMap<>();
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
+    private final Diagnostics diagnostics=new Diagnostics();
+    private volatile DiagnosticStore diagnosticStore;
+    private volatile String diagnosticEpoch="initial";
+    private volatile boolean detailedDiagnostics;
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<View,Integer> hiddenViews=Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<View,OwnedView> mineViews=Collections.synchronizedMap(new WeakHashMap<>());
@@ -55,7 +59,7 @@ public final class ToutiaoHook extends XposedModule {
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"YToutiao-resolver");t.setDaemon(true);return t;
     });
-    private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(()->resolverWorker.execute(r),500),s->Log.i(TAG,s));
+    private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(()->resolverWorker.execute(r),500),s->{Log.i(TAG,s);diagnostics.repair(s);});
     private final java.util.concurrent.atomic.AtomicBoolean semanticStarted=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean mediaStarted=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile Rules.Snapshot filterSnapshot;
@@ -65,27 +69,36 @@ public final class ToutiaoHook extends XposedModule {
             var handle=hook(method).intercept(call::invoke);return handle::unhook;
         },this::dispatchRoutes);
     private Object dispatchRoutes(List<Route> routes,XposedInterface.Chain c)throws Throwable{
-        Object[] args=null;boolean conflict=false;
+        Object[] args=null;boolean conflict=false;Route changedRoute=null;
+        boolean timed=detailedDiagnostics;
         for(Route route:routes){
             if(route.fuse().open()||route.before()==null)continue;
+            diagnostics.begin(route.id());long start=timed?System.nanoTime():0;
             try{
                 Object[] changed=route.before().run(c);
-                if(changed!=null){if(args!=null)conflict=true;else args=changed;}
+                if(changed!=null){if(args!=null)conflict=true;else{args=changed;changedRoute=route;}}
                 if(route.after()==null)route.fuse().success();
+                diagnostics.finish(route.id(),timed?System.nanoTime()-start:0,false,timed);
             }catch(Exception|LinkageError e){routeFailure(route,e);}
         }
-        // Two independent rewrites must not silently overwrite each other.
         Object result=(args==null||conflict)?c.proceed():c.proceed(args);
+        if(changedRoute!=null&&!conflict&&DiagnosticCatalog.features(changedRoute.id()).size()==1)
+            diagnostics.effect(DiagnosticCatalog.features(changedRoute.id()).get(0),"arguments passed to original",1);
         for(Route route:routes){
             if(route.fuse().open()||route.after()==null)continue;
-            try{result=route.after().run(c,result);route.fuse().success();}
-            catch(Exception|LinkageError e){routeFailure(route,e);}
+            diagnostics.begin(route.id());long start=timed?System.nanoTime():0;
+            try{
+                Object old=result;result=route.after().run(c,result);route.fuse().success();
+                boolean changed=old!=result&&(!(old instanceof Boolean||old instanceof Number||old instanceof String)||!Objects.equals(old,result));
+                diagnostics.finish(route.id(),timed?System.nanoTime()-start:0,changed,timed);
+            }catch(Exception|LinkageError e){routeFailure(route,e);}
         }
         if(conflict)event("dispatch:conflict","kept original args");
         return result;
     }
     private void routeFailure(Route route,Throwable e){
-        if(route.fuse().failure())route.failed().run();
+        boolean isolated=route.fuse().failure();diagnostics.error(route.id(),e,isolated);
+        if(isolated){route.failed().run();DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();}
         event(route.id()+":error",e.getClass().getSimpleName());
     }
     private boolean flag(String key){return prefs!=null && prefs.getBoolean(key,false);}
@@ -104,19 +117,29 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void event(String key,String info){
         int n=counts.computeIfAbsent(key,k->new AtomicInteger()).incrementAndGet();
-        if(n==1 || (flag("diagnostics")&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
+        diagnostics.event(key,info,n);
+        if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     @Override public synchronized void onPackageReady(XposedModuleInterface.PackageReadyParam p){
         if(!HOST.equals(p.getPackageName()) || !p.isFirstPackage() || started || !HOST.equals(Application.getProcessName()))return;
         started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);
         try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
-        try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);}
+        diagnosticEpoch=prefs.getString("diagnostic_epoch","initial");detailedDiagnostics=flag("diagnostics");
+        diagnosticStore=new DiagnosticStore(appInfo,()->diagnostics.report(this::flag,diagnosticEpoch,engine.summary(),dispatch.summary()));
+        diagnosticStore.start();
+        try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);diagnostics.missing("feed:content-model",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
         installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installWebEnhancements();installCommentSelection();installRelated();installPlayback();installPlayerTools();installNativePlaybackEnhancements();scheduleSemanticRoutes();
-        Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());
+        Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());diagnosticStore.checkpoint();
         try{listener=(p0,k)->{
             synchronized(this){filterSnapshot=null;}
+            detailedDiagnostics=flag("diagnostics");
+            String nextEpoch=prefs.getString("diagnostic_epoch","initial");
+            if(!Objects.equals(nextEpoch,diagnosticEpoch)){
+                diagnosticEpoch=nextEpoch;counts.clear();diagnostics.clear();diagnosticStore.clearPrevious();
+            }
+            if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
             if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
             if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
@@ -152,38 +175,54 @@ public final class ToutiaoHook extends XposedModule {
         return found;
     }
     private Method resolve(Spec spec,boolean force)throws ReflectiveOperationException{
-        return VerifiedResolution.resolve(force,()->{
+        var resolved=VerifiedResolution.resolve(force,()->{
             Method m=resolutions.get(spec.key());if(m!=null)return m;
             if(diskCache!=null&&diskCache.contains(spec.key()))try{return exactMethod(spec);}catch(ReflectiveOperationException|LinkageError ignored){}
             return null;
         },()->{resolutions.remove(spec.key());if(diskCache!=null)diskCache.remove(spec.key());},
         m->{resolutions.put(spec.key(),m);if(diskCache!=null)diskCache.put(spec.key());},
-        ()->exactMethod(spec),spec::valid).value();
+        ()->exactMethod(spec),spec::valid);
+        event("resolver:source",resolved.source().name());return resolved.value();
     }
     private interface Before{Object[] run(XposedInterface.Chain c)throws Throwable;}
     private interface After{Object run(XposedInterface.Chain c,Object original)throws Throwable;}
     private void register(String id,Spec s,Before before,After after){
         if(!installed.add(s.key()))return;
+        diagnostics.declared(id,s.key());
         try{
             engine.install(id,(failed,repairing)->{
                 Method m=resolve(s,repairing);
                 var handle=dispatch.subscribe(m,0,new Route(id,before,after,new FailureFuse(3),failed));
+                diagnostics.registered(id,m.toGenericString(),repairing);
                 Log.i(TAG,"Matched "+id+" "+m.toGenericString());return handle::unhook;
             },flag("auto_repair"));
-        }catch(Exception|LinkageError e){installed.remove(s.key());Log.w(TAG,"Unmatched "+id,e);}
+        }catch(Exception|LinkageError e){installed.remove(s.key());diagnostics.missing(id,e);Log.w(TAG,"Unmatched "+id,e);}
     }
     private void installFeed(String owner){
         register("feed:"+owner,new Spec(owner,"onArticleListReceived",void.class,"java.util.List","boolean","com.bytedance.android.xfeed.query.ResponseEntity"),c->{
             Rules.Snapshot cfg=snapshot();if(adapter==null||!cfg.active()||!(c.getArg(0) instanceof List<?> list))return null;
-            List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.config().allowEmpty());
+            List<?> result=filterWithEvidence(list,cfg);
             event("feed:seen","size="+list.size());
             if(result==list)return null;
             Object[] args=c.getArgs().toArray();args[0]=result;event("feed:removed","count="+(list.size()-result.size()));return args;
         },null);
     }
-    private boolean shouldDrop(Rules.Snapshot cfg,Object value){
-        try{return cfg.matches(adapter.adapt(value));}
-        catch(RuntimeException|LinkageError e){event("feed:model-error",e.getClass().getSimpleName());return false;}
+    private List<?> filterWithEvidence(List<?> list,Rules.Snapshot cfg){
+        Map<String,Long> matches=new HashMap<>();
+        List<?> result=Rules.filtered(list,o->{
+            try{
+                Rules.Item item=adapter.adapt(o);if(!cfg.matches(item))return false;
+                for(String feature:cfg.matchKeys(item))matches.merge(feature,1L,Long::sum);
+                return true;
+            }catch(RuntimeException|LinkageError e){event("feed:model-error",e.getClass().getSimpleName());return false;}
+        },cfg.config().allowEmpty());
+        for(var entry:matches.entrySet()){
+            diagnostics.observe(entry.getKey(),"positive content rule match",entry.getValue());
+            if(result!=list)diagnostics.effect(entry.getKey(),"filtered output prepared",entry.getValue());
+        }
+        if(!matches.isEmpty()&&result==list)diagnostics.observe("allow_empty","all-filtered page preserved",1);
+        if(result!=list&&result.isEmpty())diagnostics.effect("allow_empty","empty filtered output prepared",1);
+        return result;
     }
     private Method videoPresenter()throws ReflectiveOperationException{
         Class<?> owner=Class.forName("com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter",false,loader);
@@ -197,6 +236,7 @@ public final class ToutiaoHook extends XposedModule {
         return methods.get(0);
     }
     private void installVideoFeed(){
+        diagnostics.declared("video:feed-scope","unique TiktokFeedPresenter void(boolean,IFeedResponse)");
         try{
             Class<?> response=Class.forName("com.bytedance.smallvideo.depend.feed.IFeedResponse",false,loader);
             Method contract=response.getMethod("getData");
@@ -204,6 +244,7 @@ public final class ToutiaoHook extends XposedModule {
             engine.install("video:feed-scope",(failed,repairing)->{
                 Method presenter=videoPresenter();
                 var handle=hook(presenter).intercept(c->{
+                    diagnostics.begin("video:feed-scope");diagnostics.finish("video:feed-scope",0,false,false);
                     Object item=c.getArg(1);
                     if(!snapshot().active()||adapter==null||item==null||!response.isInstance(item))return c.proceed();
                     if(!ensureResponseGetter(item,response))return c.proceed();
@@ -212,31 +253,34 @@ public final class ToutiaoHook extends XposedModule {
                     stack.push(item);
                     try{return c.proceed();}finally{stack.pop();if(stack.isEmpty())videoFeedScope.remove();}
                 });
+                diagnostics.registered("video:feed-scope",presenter.toGenericString(),repairing);
                 event("video:presenter-registered",presenter.getName());return handle::unhook;
             },false);
-        }catch(Exception|LinkageError ex){Log.w(TAG,"Short video feed unavailable",ex);}
+        }catch(Exception|LinkageError ex){diagnostics.missing("video:feed-scope",ex);Log.w(TAG,"Short video feed unavailable",ex);}
     }
     private synchronized boolean ensureResponseGetter(Object response,Class<?> contract){
+        String id="video:response:"+response.getClass().getName();
         try{
             Method m=response.getClass().getMethod("getData");
             if(m.getReturnType()!=List.class||m.getParameterCount()!=0||Modifier.isAbstract(m.getModifiers())
                 ||Modifier.isStatic(m.getModifiers())||m.isBridge()||!contract.isAssignableFrom(response.getClass()))return false;
             if(responseGetters.contains(m))return true;
             if(attemptedResponseGetters.size()>=16||!attemptedResponseGetters.add(m))return false;
-            String id="video:response:"+m.getDeclaringClass().getName();
-            engine.install(id,(failed,repairing)->{
-                var lease=dispatch.subscribe(m,0,new Route(id,null,(c,r)->{
+            final String routeId="video:response:"+m.getDeclaringClass().getName();
+            diagnostics.declared(routeId,m.toGenericString());
+            engine.install(routeId,(failed,repairing)->{
+                var lease=dispatch.subscribe(m,0,new Route(routeId,null,(c,r)->{
                     ArrayDeque<Object> stack=videoFeedScope.get();
                     if(stack==null||stack.isEmpty()||stack.peek()!=c.getThisObject()||!(r instanceof List<?> list)||adapter==null)return r;
                     Rules.Snapshot cfg=snapshot();if(!cfg.active())return r;
-                    List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.config().allowEmpty());
+                    List<?> result=filterWithEvidence(list,cfg);
                     if(result!=list)event("video:feed-removed","count="+(list.size()-result.size()));
                     return result;
                 },new FailureFuse(3),failed));
-                return lease::unhook;
+                diagnostics.registered(routeId,m.toGenericString(),repairing);return lease::unhook;
             },false);
             responseGetters.add(m);event("video:response-registered",m.getDeclaringClass().getName());return true;
-        }catch(Exception|LinkageError ex){event("video:response-unmatched",ex.getClass().getSimpleName());return false;}
+        }catch(Exception|LinkageError ex){diagnostics.missing(id,ex);event("video:response-unmatched",ex.getClass().getSimpleName());return false;}
     }
     private void scheduleSemanticRoutes(){
         if((enabled("search_ads")||flag("diagnostics"))&&semanticStarted.compareAndSet(false,true)){
@@ -254,6 +298,7 @@ public final class ToutiaoHook extends XposedModule {
         register("search:autoplay",new Spec(mgr,"isSearchFeedAutoPlayEnable",boolean.class),null,(c,r)->enabled("search_autoplay")?false:r);
     }
     private void registerSemanticGate(String id,String marker,String flagKey){
+        diagnostics.declared(id,"DexKit boolean one-parameter + "+marker);
         try{
             engine.install(id,(failed,repairing)->{
                 Method m=SemanticResolver.searchGate(appInfo,loader,marker,diskCache,repairing);
@@ -261,9 +306,9 @@ public final class ToutiaoHook extends XposedModule {
                     if(enabled(flagKey)&&Boolean.TRUE.equals(original)){event(id+":blocked","native eligibility");return false;}
                     return original;
                 },new FailureFuse(3),failed));
-                event(id+":registered",m.getDeclaringClass().getName()+"#"+m.getName());return handle::unhook;
+                diagnostics.registered(id,m.toGenericString(),repairing);event(id+":registered",m.getDeclaringClass().getName()+"#"+m.getName());return handle::unhook;
             },flag("auto_repair"));
-        }catch(Exception|LinkageError e){Log.w(TAG,"Semantic gate unmatched "+id,e);}
+        }catch(Exception|LinkageError e){diagnostics.missing(id,e);Log.w(TAG,"Semantic gate unmatched "+id,e);}
     }
     private void installMine(){
         String p="com.bytedance.minepage.page.profile.view.",model="com.bytedance.minepage.model.mine.";
@@ -378,7 +423,10 @@ public final class ToutiaoHook extends XposedModule {
         if(new ArrayList<>(before.keySet()).equals(new ArrayList<>(next.keySet())))return;
         try{map.clear();map.putAll(next);}
         catch(RuntimeException ex){try{map.clear();map.putAll(before);}catch(RuntimeException restore){ex.addSuppressed(restore);}throw ex;}
-        event("channel:updated","removed="+(before.size()-next.size()));
+        int removed=before.size()-next.size();if(removed>0)diagnostics.effect("channels_enabled","native map entries removed",removed);
+        if(enabled("channel_sort")&&!new ArrayList<>(before.keySet()).stream().filter(next::containsKey).toList().equals(new ArrayList<>(next.keySet())))
+            diagnostics.effect("channel_sort","native map order changed",1);
+        event("channel:updated","removed="+removed);
     }
     private final Set<String> loggedIds=ConcurrentHashMap.newKeySet();
     private void observeId(String group,String id){
@@ -509,6 +557,7 @@ public final class ToutiaoHook extends XposedModule {
         // This optional diagnostic scan is not needed to enable the official system connection.
         for(String name:List.of("onSkipToNext","onSkipToPrevious","onPlay","onPause","onSeekTo")){
             String id="media:callback:"+name;
+            diagnostics.declared(id,"native MediaSession callback");
             try{
                 engine.install(id,(failed,repairing)->{
                     Class<?> owner=SemanticResolver.mediaOwner(appInfo,loader,diskCache,repairing);
@@ -517,9 +566,9 @@ public final class ToutiaoHook extends XposedModule {
                     var lease=dispatch.subscribe(m,0,new Route(id,null,(c,r)->{
                         if(flag("diagnostics"))event(id,"official callback returned");return r;
                     },new FailureFuse(3),failed));
-                    event(id+":registered",owner.getName());return lease::unhook;
+                    diagnostics.registered(id,m.toGenericString(),repairing);event(id+":registered",owner.getName());return lease::unhook;
                 },flag("auto_repair"));
-            }catch(Exception|LinkageError e){Log.w(TAG,"Native media callback unavailable "+name,e);}
+            }catch(Exception|LinkageError e){diagnostics.missing(id,e);Log.w(TAG,"Native media callback unavailable "+name,e);}
         }
     }
     private void nativeGate(String id,String owner,String method,String key,boolean forced){

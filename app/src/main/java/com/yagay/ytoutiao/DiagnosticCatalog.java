@@ -1,0 +1,43 @@
+package com.yagay.ytoutiao;
+import java.util.*;
+final class DiagnosticCatalog {
+    static final Set<String> POLICIES=Set.of("enabled","diagnostics","auto_repair","allow_empty");
+    static final List<String> FEED=List.of("feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
+    static List<String> features(String route){
+        if(route.startsWith("feed:")||route.startsWith("video:response:")||route.equals("video:feed-scope"))return FEED;
+        if(route.startsWith("mine_")||route.startsWith("article_related:")||route.startsWith("video_related_"))return List.of(route.split(":",2)[0]);
+        if(route.startsWith("detail:"))return List.of("article_ads");
+        if(route.startsWith("splash"))return List.of("splash_ads");
+        if(route.startsWith("search-web:"))return List.of("search_web_ads","search_web_select");
+        if(route.startsWith("search:banner")||route.startsWith("search:topbar")||route.startsWith("search:word-ad"))return List.of("search_ads");
+        if(route.equals("ads:feed-autoplay"))return List.of("ad_autoplay");
+        if(route.equals("search:autoplay"))return List.of("search_autoplay");
+        if(route.startsWith("tabs"))return List.of("tabs_enabled");
+        if(route.startsWith("channels")||route.startsWith("channel:"))return List.of("channels_enabled","channel_sort");
+        if(route.startsWith("reading:")||route.startsWith("article-web:"))return List.of("read_select");
+        if(route.startsWith("comment:"))return List.of("read_comment_select");
+        if(route.startsWith("video-related:"))return List.of("video_related_ads");
+        if(route.startsWith("media:"))return List.of("system_media");
+        if(route.startsWith("background:native-pause")||route.startsWith("background:technical-pause"))return List.of("background_avoid_technical_pause");
+        if(route.startsWith("background:"))return List.of("background_play");
+        if(route.startsWith("window:"))return List.of("window_all_pages");
+        if(route.startsWith("gesture:half"))return List.of("gesture_half_progress");
+        if(route.startsWith("gesture:"))return List.of("gesture_speed");
+        if(route.startsWith("video:speed")||route.equals("video:prepare-speed")||route.equals("video:release"))return List.of("default_speed_enabled");
+        if(route.equals("video:auto-next"))return List.of("video_no_auto_next");
+        if(route.startsWith("video:ad-observe"))return List.of("video_ads");
+        return List.of();
+    }
+    static String state(boolean config,boolean master,boolean policy,long registered,long missing,long hits,long evidence,long errors,long isolated){
+        if(!config)return "DISABLED";
+        if(policy)return "POLICY_ENABLED";
+        if(!master)return "MASTER_DISABLED";
+        if(isolated>0&&registered<=isolated)return "ISOLATED";
+        if(errors>0&&evidence==0)return "ERROR_NO_CHANGE_EVIDENCE";
+        if(evidence>0)return "MODULE_CHANGE_RECORDED";
+        if(hits>0)return "TRIGGERED_NO_CHANGE_EVIDENCE";
+        if(registered>0)return "REGISTERED_NOT_TRIGGERED";
+        if(missing>0)return "UNMATCHED_OR_REGISTRATION_FAILED";
+        return "NOT_REGISTERED_OR_DEFERRED";
+    }
+}

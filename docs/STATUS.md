@@ -26,3 +26,6 @@ TiktokFeedPresenter 17.6.9 declares one void(boolean, IFeedResponse) concrete me
 
 ## 0.9.0 verification
 See docs/VERIFICATION-7.md. Seven source review batches and new regressions; not a device acceptance result. Standard CI remains manual; one-shot verification workflow triggered by verification marker.
+
+## 0.10.0 diagnostics
+Structured diagnostics and root export integrated. See docs/DIAGNOSTICS.md. Device validation of private-file access, live counter states and rolling checkpoints still required.
