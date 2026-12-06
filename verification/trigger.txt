@@ -1,1 +1,1 @@
-0.17.0 — validated runtime evidence IPC, system insets and in-place counters
+0.17.1 — unified platform dialog styling and evidence snapshot integrity regression

@@ -21,11 +21,18 @@ final class RuntimeEvidence {
         int start=report.indexOf("epoch=")+6,end=report.indexOf('\n',start);
         if(end<0)return null;String epoch=report.substring(start,end);
         if(!validEpoch(epoch))return null;
+        int marker=report.indexOf("\ncheckpoint=",end);
+        int section=report.indexOf("\n[features]",end);
+        if(marker<0||section<0||marker>=section)return null;
+        int stampStart=marker+"\ncheckpoint=".length(),stampEnd=report.indexOf('\n',stampStart);
+        if(stampEnd<0||stampEnd>=section)return null;
+        long time;try{time=Long.parseLong(report.substring(stampStart,stampEnd));}catch(NumberFormatException invalid){return null;}
+        if(time<=0||time>System.currentTimeMillis()+300000)return null;
         List<CommonFeatureReport.Row> rows=CommonFeatureReport.parse(report,KEYS);
-        if(rows.size()!=KEYS.size())return null;
-        return new Snapshot(identity[0],identity[1],System.currentTimeMillis(),epoch,rows);
+        if(rows.size()!=KEYS.size()||rows.stream().anyMatch(row->!STATES.contains(row.state())||!row.counters().keySet().containsAll(COUNTERS)))return null;
+        return new Snapshot(identity[0],identity[1],time,epoch,rows);
     }
-    private static boolean validEpoch(String s){return s!=null&&(s.equals("initial")||s.matches("[0-9a-fA-F-]{36}"));}
+    private static boolean validEpoch(String s){return s!=null&&(s.equals("initial")||s.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"));}
     static String encode(Snapshot value)throws JSONException{
         JSONObject out=new JSONObject().put("schema",1).put("package",ScanTransport.HOST).put("version",value.version()).put("hostUpdate",value.hostUpdate()).put("time",value.time()).put("epoch",value.epoch());
         JSONArray rows=new JSONArray();

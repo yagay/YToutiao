@@ -17,7 +17,7 @@ public final class SettingsActivity extends Activity {
     private boolean restoringSettings;
     private boolean appearancePending;
     private boolean checkingUpdate;
-    private String moduleVersion="0.17.0-unified-ui";
+    private String moduleVersion="0.17.1-unified-ui";
     private CommonSettingsRow rootRow;
     private TextView evidenceSummary;
     private boolean evidenceReading,evidencePending,evidenceOpenPending,observingEvidence;
@@ -79,7 +79,7 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";}catch(Exception ignored){}
-        moduleVersion="0.17.0-unified-ui";
+        moduleVersion="0.17.1-unified-ui";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.dashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -315,7 +315,7 @@ public final class SettingsActivity extends Activity {
     private SharedPreferences entryPrefs(){return getSharedPreferences("module_entry",MODE_PRIVATE);}
     private void configureNotification(){
         boolean enabled=entryPrefs().getBoolean("notification",false);
-        new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("通知栏模块快捷入口")
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("通知栏模块快捷入口")
             .setMessage(enabled?"已选择启用。可刷新通知或关闭入口。":"启用后可从通知栏打开设置、启停模块或重启今日头条。不启动常驻服务；启停和重启仍需要确认。")
             .setNegativeButton("取消",null)
             .setNeutralButton("关闭",(d,w)->{entryPrefs().edit().putBoolean("notification",false).apply();com.yagay.common.CommonModuleNotification.cancel(this,NOTICE_ID);})
@@ -323,7 +323,7 @@ public final class SettingsActivity extends Activity {
                 if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTICE_PERMISSION);
                 }else{entryPrefs().edit().putBoolean("notification",true).apply();refreshNotification(true);}
-            }).show();
+            }),theme);
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
@@ -360,9 +360,9 @@ public final class SettingsActivity extends Activity {
         if(action.equals(SHORTCUT+"TOGGLE")){
             CompoundButton control=switches.get("enabled");
             if(control==null||prefs==null||ToutiaoApp.service==null){Toast.makeText(this,"请先连接 LSPosed",Toast.LENGTH_LONG).show();return;}
-            new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(control.isChecked()?"停用模块":"启用模块")
+            com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(control.isChecked()?"停用模块":"启用模块")
                 .setMessage("保留所有清理选项，只修改模块总开关。")
-                .setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->control.setChecked(!control.isChecked())).show();
+                .setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->control.setChecked(!control.isChecked())),theme);
         }
     }
     private void openHost(){
@@ -383,7 +383,7 @@ public final class SettingsActivity extends Activity {
     private void restartHost(){stopHost(true);}
     private void stopHost(boolean relaunch){
         if(rootOperationRunning)return;
-        new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(relaunch?"重启今日头条":"强制停止今日头条")
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(relaunch?"重启今日头条":"强制停止今日头条")
             .setMessage("需要 Root。只操作当前 Android 用户的今日头条，不清除数据。会中断当前阅读或播放。")
             .setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->{
                 if(rootOperationRunning)return;rootOperationRunning=true;
@@ -396,7 +396,7 @@ public final class SettingsActivity extends Activity {
                         else Toast.makeText(this,"操作失败："+result.status(),Toast.LENGTH_LONG).show();
                     });
                 },"YToutiao-restart").start();
-            }).show();
+            }),theme);
     }
     private void openHostInfo(){
         if(!com.yagay.common.CommonModuleActions.appInfo(this,ScanTransport.HOST))Toast.makeText(this,"无法打开应用信息",Toast.LENGTH_SHORT).show();
@@ -409,13 +409,13 @@ public final class SettingsActivity extends Activity {
             else Toast.makeText(this,"恢复失败",Toast.LENGTH_SHORT).show();
             return;
         }
-        new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("隐藏模块桌面图标")
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("隐藏模块桌面图标")
             .setMessage("只隐藏 YToutiao 自身桌面图标，不隐藏今日头条。请先确认可以通过 LSPosed 管理器打开模块设置。")
             .setNegativeButton("取消",null).setPositiveButton("确认隐藏",(dialog,w)->{
                 if(ToutiaoApp.service==null){Toast.makeText(this,"框架未连接，不允许隐藏",Toast.LENGTH_LONG).show();return;}
                 boolean ok=com.yagay.common.CommonModuleActions.launcherAlias(this,alias,false,true);
                 Toast.makeText(this,ok?"桌面图标已隐藏，可通过 LSPosed 打开设置":"隐藏失败",Toast.LENGTH_LONG).show();
-            }).show();
+            }),theme);
     }
     private static final int BACKUP_EXPORT=78,BACKUP_IMPORT=79;
     private void chooseBackup(boolean restore){
@@ -549,14 +549,14 @@ public final class SettingsActivity extends Activity {
         try{return getPackageManager().getApplicationInfo("com.ss.android.article.news",0).dataDir;}catch(Exception e){return null;}
     }
     private void clearDiagnostics(){
-        new android.app.AlertDialog.Builder(this).setTitle("开始新的诊断测试")
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("开始新的诊断测试")
             .setMessage("重置 YToutiao 本次功能计数和诊断快照，不清除系统 Logcat，也不改变功能设置。宿主停止时下次启动生效。")
             .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
                 try{if(prefs==null||!prefs.edit().putString("diagnostic_epoch",UUID.randomUUID().toString()).commit())throw new IllegalStateException();
                     currentEvidence=null;readRuntimeEvidence(false);
                     Toast.makeText(this,"已建立新测试标记，请打开头条复现问题",Toast.LENGTH_LONG).show();
                 }catch(Exception e){Toast.makeText(this,"无法写入诊断标记",Toast.LENGTH_LONG).show();}
-            }).show();
+            }),theme);
     }
     private String featuresOnly(String report){
         int start=report.indexOf("[features]"),end=report.indexOf("[routes]");
@@ -629,6 +629,7 @@ public final class SettingsActivity extends Activity {
                     List<CommonFeatureReport.Row> rows=CommonFeatureReport.parse(report,Arrays.asList(Rules.FLAGS));
                     runOnUiThread(()->{
                         if(isFinishing()||isDestroyed())return;
+                        if(!epoch.equals(diagnosticEpoch()))return;
                         if(rows.isEmpty()){if(evidenceSummary!=null)evidenceSummary.setText("未取得当前测试快照");Toast.makeText(this,"未取得有效诊断快照，请检查 Root 或先打开头条",Toast.LENGTH_LONG).show();return;}
                         presentEvidence(rows,0,true);
                     });
@@ -638,9 +639,9 @@ public final class SettingsActivity extends Activity {
     private static final int ZIP_REQUEST=77;
     private volatile boolean includeRoot;
     private void exportZip(){
-        new android.app.AlertDialog.Builder(this).setTitle("导出诊断 ZIP")
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("导出诊断 ZIP")
             .setMessage("完整模式使用 Root 读取当前及上次宿主结构化快照、最近 YToutiao 标签日志；仅配置模式不需要 Root。原始 Logcat 可能含历史测试记录。不会上传。分享前请检查报告。")
-            .setNegativeButton("取消",null).setNeutralButton("仅配置",(d,w)->chooseZip(false)).setPositiveButton("完整诊断（Root）",(d,w)->chooseZip(true)).show();
+            .setNegativeButton("取消",null).setNeutralButton("仅配置",(d,w)->chooseZip(false)).setPositiveButton("完整诊断（Root）",(d,w)->chooseZip(true)),theme);
     }
     private void chooseZip(boolean rootLogs){includeRoot=rootLogs;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"YToutiao-diagnostic-"+System.currentTimeMillis()+".zip");startActivityForResult(i,ZIP_REQUEST);}
     @Override protected void onActivityResult(int request,int result,Intent data){
@@ -665,10 +666,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.17.0-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.17.1-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.17.0-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.17.1-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,Rules.defaultFlag(k))).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }
