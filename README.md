@@ -13,3 +13,6 @@ SharedHookDispatch for normal and semantic callbacks, persistent semantic mappin
 
 ## 0.6.0-integration
 KMP CellRef wrapper recognition using unique ItemCell field; native contains-elements flags, live room evidence, native related article and related video ad/live views, traditional VideoController default playback speed with existing user choice protection, native auto-next disable. See docs/STATUS.md for scope. No compilation or automated CI.
+
+## 0.7.0-integration
+Scoped search WebView CSS filter and selectable text, native article render root selection, comment and reply binding selection, official speed/progress gesture configuration, native system media connection and optional technical background-pause setting, native all-page float-window configuration. The search live DOM rules are experimental; native media actions and window permission/scene remain host-owned. No compilation or CI.

@@ -43,6 +43,8 @@ public final class ToutiaoHook extends XposedModule {
     private final ThreadLocal<Integer> videoFeedDepth=ThreadLocal.withInitial(()->0);
     private volatile String currentTab="";
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event);
+    private final CommentSelection commentSelection=new CommentSelection(this::enabled,this::event);
     private final Map<String,Method> resolutions=new ConcurrentHashMap<>();
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
@@ -96,11 +98,14 @@ public final class ToutiaoHook extends XposedModule {
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installRelated();installPlayback();installPlayerTools();
+        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installWebEnhancements();installCommentSelection();installRelated();installPlayback();installPlayerTools();installNativePlaybackEnhancements();
         Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());
         try{listener=(p0,k)->{
             if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
+            if(k==null||Set.of("enabled","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
+                main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
+            }
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
@@ -350,6 +355,97 @@ public final class ToutiaoHook extends XposedModule {
                 }
                 if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount()&&queue.size()<500;i++)queue.add(g.getChildAt(i));
             }return r;
+        });
+    }
+    private void installWebEnhancements(){
+        // Both search classes delegate load/draw to android.webkit.WebView in 17.6.9.
+        for(String owner:List.of("com.android.bytedance.search.hostapi.SearchWebView","com.android.bytedance.search.webview.DedicatedSearchWebView")){
+            register("search-web:load:"+owner,new Spec(owner,"loadUrl",void.class,"java.lang.String"),null,(c,r)->{
+                if(c.getThisObject() instanceof android.webkit.WebView w)webTools.navigate(w,true);return r;
+            });
+            register("search-web:load-headers:"+owner,new Spec(owner,"loadUrl",void.class,"java.lang.String","java.util.Map"),null,(c,r)->{
+                if(c.getThisObject() instanceof android.webkit.WebView w)webTools.navigate(w,true);return r;
+            });
+            register("search-web:draw:"+owner,new Spec(owner,"onDraw",void.class,"android.graphics.Canvas"),null,(c,r)->{
+                if(c.getThisObject() instanceof android.webkit.WebView w)webTools.draw(w,true);return r;
+            });
+            register("search-web:detach:"+owner,new Spec(owner,"onDetachedFromWindow",void.class),null,(c,r)->{
+                if(c.getThisObject() instanceof android.webkit.WebView w)webTools.detach(w);return r;
+            });
+            register("search-web:selection:"+owner,new Spec(owner,"getForbidSysMenuByJs",boolean.class),null,(c,r)->{
+                return enabled("search_web_select")&&c.getThisObject() instanceof android.webkit.WebView w&&WebEnhancements.searchPage(w.getUrl())?false:r;
+            });
+        }
+        for(String owner:List.of(
+          "com.ss.android.detail.feature.detail2.container.base.BaseDetailWebViewContainer",
+          "com.ss.android.detail.feature.detail2.container.base.BaseDetailWebViewContainerV1",
+          "com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainer",
+          "com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainerV1",
+          "com.ss.android.detail.feature.detail2.fragmentx.container.ArticleWebViewContainerX")){
+            for(String callback:List.of("onDomReady","onRenderFinish")){
+                register("article-web:"+owner+"#"+callback,new Spec(owner,callback,void.class,"android.webkit.WebView","android.net.Uri"),null,(c,r)->{
+                    if(c.getArg(0) instanceof android.webkit.WebView w)webTools.navigate(w,false);return r;
+                });
+            }
+        }
+        register("article-web:kmp-scroll",new Spec("com.toutiao.kmp.article.detail.container.page.wap.ObservableWebView","onScrollChanged",void.class,"int","int","int","int"),null,(c,r)->{
+            if(c.getThisObject() instanceof android.webkit.WebView w)webTools.draw(w,false);return r;
+        });
+    }
+    private void installCommentSelection(){
+        String owner="com.bytedance.components.comment.service.richtextview.CommentTextViewManager";
+        String model="com.bytedance.components.comment.model.basemodel.";
+        String state="com.bytedance.components.comment.model.CommentState";
+        for(Spec spec:List.of(
+          new Spec(owner,"setCommentItem",void.class,"android.widget.TextView","android.os.Bundle",model+"CommentItem",state,"boolean","float"),
+          new Spec(owner,"setReplyItem",void.class,"android.widget.TextView","android.os.Bundle",model+"ReplyItem",state),
+          new Spec(owner,"setReplyToReplyItem",void.class,"android.widget.TextView","android.os.Bundle",model+"CommentReferenceItem",state,"float"),
+          new Spec(owner,"setUpdateItem",void.class,"android.widget.TextView","android.os.Bundle",model+"UpdateItem",state))){
+            register("comment:bind:"+spec.name(),spec,null,(c,r)->{if(c.getArg(0) instanceof TextView t)commentSelection.bind(t);return r;});
+        }
+        register("comment:reset",new Spec("com.bytedance.components.comment.slices.baseslices.BaseContentSlice","onReset",void.class),c->{
+            Object target=c.getThisObject();
+            if(target!=null){
+                Class<?> base=Class.forName("com.bytedance.components.comment.slices.baseslices.BaseContentSlice",false,loader);
+                Field field=base.getDeclaredField("b");
+                if(field.getType()==TextView.class){field.setAccessible(true);if(field.get(target) instanceof TextView t)commentSelection.release(t);}
+            }
+            return null;
+        },null);
+        register("comment:native-selection",new Spec("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl","initTextViewSelectAbility",void.class,"X.UfG","android.widget.TextView","android.content.Context"),null,(c,r)->{
+            if(c.getArg(1) instanceof TextView t)commentSelection.nativeInitialized(t);return r;
+        });
+    }
+    private void installNativePlaybackEnhancements(){
+        String manager="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
+        nativeGate("gesture:long-speed",manager,"isVideoSpeedPlayEnable","gesture_speed",true);
+        nativeGate("gesture:immerse-speed",manager,"isImmerseVideoSpeedPlayEnable","gesture_speed",true);
+        nativeGate("gesture:half-progress",manager,"isProgressGesture4HalfScreenDisable","gesture_half_progress",false);
+        nativeGate("window:all-pages",manager,"getAllPageWindowPlayerEnable","window_all_pages",true);
+        nativeGate("media:system-connect","com.bytedance.meta.setting.MetaLayerSettingsManager","getMakeMediaSessionConnectToSystem","system_media",true);
+        // This is an official technical pause option, not audio-focus or scene eligibility.
+        register("background:native-pause-option",new Spec(manager,"isPauseVideoWhenBackgroundEnable",boolean.class),null,(c,r)->{
+            if(!enabled("background_play")||!enabled("background_avoid_technical_pause")||!Boolean.TRUE.equals(r)||adapter==null)return r;
+            if(adapter.bool(c.getThisObject(),"isBackgroundPlayEnabled")){
+                event("background:technical-pause-disabled","native background already eligible");return false;
+            }return r;
+        });
+        for(String method:List.of("onSkipToNext","onSkipToPrevious","onPlay","onPause","onSeekTo")){
+            Spec spec=method.equals("onSeekTo")?new Spec("X.SuO",method,void.class,"long"):new Spec("X.SuO",method,void.class);
+            register("media:callback:"+method,spec,null,(c,r)->{
+                if(flag("diagnostics"))event("media:callback:"+method,"official callback returned");return r;
+            });
+        }
+        register("window:show-main",new Spec("com.ss.android.video.impl.windowplayer.WindowPlayDependImpl","showWindowPlayerWhenMainActivityBack",void.class,"android.content.Context","android.os.Handler"),null,(c,r)->{
+            if(flag("diagnostics"))event("window:show-main","official path returned");return r;
+        });
+        register("window:permission",new Spec("com.ss.android.video.business.depend.VideoWindowPlayerDependImpl","checkWindowPlayPermission",boolean.class,"android.content.Context"),null,(c,r)->{
+            if(flag("diagnostics"))event("window:permission",String.valueOf(r));return r;
+        });
+    }
+    private void nativeGate(String id,String owner,String method,String key,boolean forced){
+        register(id,new Spec(owner,method,boolean.class),null,(c,r)->{
+            if(enabled(key)&&!Objects.equals(r,forced)){event(id+":override","official configuration");return forced;}return r;
         });
     }
     private final Map<Object,String> appliedSpeed=Collections.synchronizedMap(new WeakHashMap<>());
