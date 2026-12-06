@@ -1,1 +1,1 @@
-0.17.2 — full read-only catalog before service bind, foreground reconnect, remove duplicate entries
+0.18.0 — declarative settings schema and direct sections, guarded dialogs and export
