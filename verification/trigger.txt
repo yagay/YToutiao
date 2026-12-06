@@ -1,1 +1,1 @@
-0.9.0 seven-batch verification
+0.9.0 seven-batch verification; initialization-order fix

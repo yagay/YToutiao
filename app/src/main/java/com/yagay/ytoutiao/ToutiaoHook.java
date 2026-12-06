@@ -51,11 +51,11 @@ public final class ToutiaoHook extends XposedModule {
     private final Map<View,OwnedView> mineViews=Collections.synchronizedMap(new WeakHashMap<>());
     private record OwnedView(String key,int visibility){}
     private final Map<TextView,String> selectable=Collections.synchronizedMap(new WeakHashMap<>());
-    private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(()->resolverWorker.execute(r),500),s->Log.i(TAG,s));
     private final Set<String> installed=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"YToutiao-resolver");t.setDaemon(true);return t;
     });
+    private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(()->resolverWorker.execute(r),500),s->Log.i(TAG,s));
     private final java.util.concurrent.atomic.AtomicBoolean semanticStarted=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean mediaStarted=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile Rules.Snapshot filterSnapshot;
