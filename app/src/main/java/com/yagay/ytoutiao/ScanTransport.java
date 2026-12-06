@@ -66,6 +66,23 @@ final class ScanTransport {
     private long persisted=-1,published=-1,lastAttempt;private long[] hostIdentity;private boolean initialised;
     private final java.util.function.Function<String,Set<String>> hidden;
     private String lastJson;
+    private volatile String pendingEvidence;
+    private String lastEvidence;
+    private long lastEvidenceAttempt;
+    void offerEvidence(String report){pendingEvidence=report;}
+    private void publishEvidence(Context c){
+        String report=pendingEvidence;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(report==null||report==lastEvidence||now-lastEvidenceAttempt<2000)return;
+        lastEvidenceAttempt=now;
+        try{
+            var snapshot=RuntimeEvidence.create(report,hostIdentity);if(snapshot==null){lastEvidence=report;return;}
+            Bundle args=new Bundle();args.putString("snapshot",RuntimeEvidence.encode(snapshot));
+            Bundle result=c.getContentResolver().call(Uri.parse("content://"+AUTHORITY),"publishEvidence",null,args);
+            if(result==null||!result.getBoolean("accepted"))throw new IOException("provider unavailable");
+            lastEvidence=report;
+        }catch(Exception|LinkageError e){lastEvidenceAttempt=now+28000;}
+    }
     ScanTransport(ScanInventory inv,java.util.function.Function<String,Set<String>> hidden){inventory=inv;this.hidden=hidden;}
     synchronized void attach(Context c){
         if(c==null||context!=null)return;Context app=c.getApplicationContext();context=app==null?c:app;
@@ -78,6 +95,7 @@ final class ScanTransport {
                 hostIdentity=identity(c);initialised=true;
                 try{Snapshot old=decode(read(file(c)),hostIdentity);inventory.restore(old.tabs(),old.channels(),hidden.apply("tabs"),hidden.apply("channels"));}catch(Exception ignored){}
             }
+            publishEvidence(c);
             long rev=inventory.revision();if(rev==0)return;
             if(rev!=persisted){
                 lastJson=encode(inventory,hostIdentity);write(file(c),lastJson);persisted=rev;

@@ -20,6 +20,11 @@ public final class SettingsActivity extends Activity {
     private String moduleVersion="0.17.0-unified-ui";
     private CommonSettingsRow rootRow;
     private TextView evidenceSummary;
+    private boolean evidenceReading,evidencePending,evidenceOpenPending,observingEvidence;
+    private RuntimeEvidence.Snapshot currentEvidence;
+    private final android.database.ContentObserver evidenceObserver=new android.database.ContentObserver(new Handler(Looper.getMainLooper())){
+        @Override public void onChange(boolean selfChange){readRuntimeEvidence(false);}
+    };
     private String rootResult="尚未检测";
     private final Map<String,String> settingPages=new LinkedHashMap<>();
     private final Map<LinearLayout,String> pageNames=new IdentityHashMap<>();
@@ -33,7 +38,7 @@ public final class SettingsActivity extends Activity {
     private com.yagay.xhongguo.ui.CommonCatalogHost catalog;
     @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null)includeRoot=b.getBoolean("include_root");render();if(b==null)handleShortcut(getIntent());}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleShortcut(intent);}
-    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);}
+    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);}
     private void listenPreferences(){
         if(listenedPrefs==prefs)return;
         if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}
@@ -56,7 +61,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
-        switches.clear();inputs.clear();settingTitles.clear();settingPages.clear();pageNames.clear();scanStatus=null;rootRow=null;evidenceSummary=null;
+        switches.clear();inputs.clear();settingTitles.clear();settingPages.clear();pageNames.clear();scanStatus=null;rootRow=null;evidenceSummary=null;currentEvidence=null;
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         appearance=getSharedPreferences("module_appearance",MODE_PRIVATE);
         theme=new com.yagay.xhongguo.ui.UiTheme(this,appearance,null,false);
@@ -126,7 +131,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout evidence=catalog.directGroup(2,"客户端运行状态");
         evidenceSummary=theme.label("尚未读取功能检测快照",14,theme.getSecondary(),false);
         evidence.addView(evidenceSummary);
-        line(evidence,"功能检测详情","查看 Hook 注册、匹配和执行证据（Root）","grid","",false,this::showDiagnosticStatus);
+        line(evidence,"功能检测详情","自动同步最近快照；不可用时可选 Root","grid","",false,this::showDiagnosticStatus);
         line(evidence,"自动扫描与清理发现","查看已发现的原生模型与菜单记录","scan","",false,this::showScanEvidence);
         LinearLayout debug=named(catalog.pageDirectGroup("diagnostic"),"模块设置 · 诊断");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");
         line(catalog.directGroup(2,"诊断设置"),"诊断设置","配置详细命中与自动修复","tune","",false,()->catalog.openCategory("diagnostic"));
@@ -165,12 +170,12 @@ public final class SettingsActivity extends Activity {
         catalog.featureMeta("channels_enabled","频道 标签 栏目","实验功能 · 需实际验证");
         catalog.featureMeta("article_ads","文章 正文 广告","实验功能 · 重启宿主恢复");
         catalog.onCategoryReset(this::resetCategory);
-        catalog.finishCatalog();catalog.setOnDraftChanged(this::save);listenPreferences();
+        catalog.finishCatalog();catalog.setOnDraftChanged(this::save);listenPreferences();readRuntimeEvidence(false);
         label(catalog.content(2),"更改后自动保存。Hook 注册不等于已实际生效，新增功能仍需真机验证。",12);
     }
     private void label(LinearLayout p,String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(theme.getText());t.setPadding(0,dp(8),0,dp(8));p.addView(t);}
     @Override public void onBackPressed(){if(catalog==null||!catalog.back())super.onBackPressed();}
-    @Override protected void onPause(){if(catalog!=null&&prefs!=null)catalog.flushDraft();if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}listenedPrefs=null;super.onPause();}
+    @Override protected void onPause(){if(catalog!=null&&prefs!=null)catalog.flushDraft();if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}listenedPrefs=null;if(observingEvidence){try{getContentResolver().unregisterContentObserver(evidenceObserver);}catch(Exception ignored){}observingEvidence=false;}super.onPause();}
     private LinearLayout named(LinearLayout p,String title){pageNames.put(p,title);return p;}
     private void configurePosition(){
         String[] values={"关闭","开启"};
@@ -492,7 +497,7 @@ public final class SettingsActivity extends Activity {
                 if(result==null&&scanSnapshot!=null){
                     try{long[] id=ScanTransport.identity(this);if(scanSnapshot.version()!=id[0]||scanSnapshot.hostUpdate()!=id[1])scanSnapshot=null;}catch(Exception e){scanSnapshot=null;}
                 }
-                if(scanSnapshot!=null&&catalog!=null)catalog.updateDashboardStatus("今日头条","已收到扫描记录",prefs!=null,true);
+                if(scanSnapshot!=null&&catalog!=null&&currentEvidence==null)catalog.updateDashboardStatus("今日头条","已收到扫描记录",prefs!=null,true);
                 if(scanStatus!=null)scanStatus.setText(scanSnapshot==null?"未收到扫描结果。打开头条首页和频道；若仍未收到，可读取 Root 缓存。":
                     "底部 "+scanSnapshot.tabs().size()+" 项 · 频道 "+scanSnapshot.channels().size()+" 项\n缓存更新时间："+new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new java.util.Date(scanSnapshot.time())));
                 if(root&&result==null)Toast.makeText(this,"读取扫描缓存失败："+failure,Toast.LENGTH_LONG).show();
@@ -548,6 +553,7 @@ public final class SettingsActivity extends Activity {
             .setMessage("重置 YToutiao 本次功能计数和诊断快照，不清除系统 Logcat，也不改变功能设置。宿主停止时下次启动生效。")
             .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
                 try{if(prefs==null||!prefs.edit().putString("diagnostic_epoch",UUID.randomUUID().toString()).commit())throw new IllegalStateException();
+                    currentEvidence=null;readRuntimeEvidence(false);
                     Toast.makeText(this,"已建立新测试标记，请打开头条复现问题",Toast.LENGTH_LONG).show();
                 }catch(Exception e){Toast.makeText(this,"无法写入诊断标记",Toast.LENGTH_LONG).show();}
             }).show();
@@ -564,7 +570,56 @@ public final class SettingsActivity extends Activity {
             case "ISOLATED"->"已隔离";case "ERROR_NO_CHANGE_EVIDENCE"->"异常，未记录改变";default->"尚未检测或延迟注册";
         };
     }
-    private void showDiagnosticStatus(){
+    private void observeEvidence(){
+        if(observingEvidence)return;
+        try{getContentResolver().registerContentObserver(android.net.Uri.parse("content://"+ScanTransport.AUTHORITY+"/evidence"),false,evidenceObserver);observingEvidence=true;}catch(Exception ignored){}
+    }
+    private void readRuntimeEvidence(boolean open){
+        if(isDestroyed()||isFinishing()||prefs==null)return;
+        if(evidenceReading){evidencePending=true;evidenceOpenPending|=open;return;}
+        evidenceReading=true;String epoch=diagnosticEpoch();
+        new Thread(()->{
+            RuntimeEvidence.Snapshot result=null;
+            try{var value=RuntimeEvidence.read(this);if(epoch.equals(value.epoch()))result=value;}catch(Exception ignored){}
+            RuntimeEvidence.Snapshot next=result;
+            runOnUiThread(()->{
+                evidenceReading=false;
+                if(isDestroyed()||isFinishing())return;
+                boolean show=open||evidenceOpenPending;evidenceOpenPending=false;
+                if(next!=null&&epoch.equals(diagnosticEpoch())){
+                    if(currentEvidence==null||!currentEvidence.epoch().equals(next.epoch())||currentEvidence.time()<next.time()){
+                        currentEvidence=next;presentEvidence(next.rows(),next.time(),false);
+                    }
+                    if(show)presentEvidence(currentEvidence.rows(),currentEvidence.time(),true);
+                }else{
+                    currentEvidence=null;
+                    if(evidenceSummary!=null)evidenceSummary.setText("尚未收到当前测试快照");
+                    for(String key:Rules.FLAGS)catalog.featureEvidence(key,"");
+                    catalog.refreshEvidence();
+                    if(show)readRootDiagnostic();
+                }
+                if(evidencePending){evidencePending=false;readRuntimeEvidence(false);}
+            });
+        },"YToutiao-evidence-read").start();
+    }
+    private void showDiagnosticStatus(){readRuntimeEvidence(true);}
+    private void presentEvidence(List<CommonFeatureReport.Row> rows,long time,boolean show){
+        List<CommonDetailDialogs.Detail> details=new ArrayList<>();Map<String,Integer> counts=new LinkedHashMap<>();
+        for(var row:rows){
+            String state=stateTitle(row.state());counts.merge(state,1,Integer::sum);
+            catalog.featureEvidence(row.key(),"最近检测："+state);
+            Map<String,Long> n=row.counters();
+            details.add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),
+                "注册 "+n.getOrDefault("registered",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)));
+        }
+        StringJoiner summary=new StringJoiner(" · ");counts.forEach((key,count)->summary.add(key+" "+count));
+        String stamp=time>0?new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new Date(time)):"手动读取";
+        if(evidenceSummary!=null)evidenceSummary.setText("最近记录："+stamp+"\n"+summary);
+        catalog.refreshEvidence();
+        catalog.updateDashboardStatus("今日头条","有运行记录 · "+stamp,prefs!=null,true);
+        if(show)CommonDetailDialogs.details(theme,"功能检测 · "+rows.size()+" 项","最近快照："+stamp+"。不代表当前进程在线，也不代表实际可见效果。",details,true);
+    }
+    private void readRootDiagnostic(){
         com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("读取功能诊断")
             .setMessage("读取宿主结构化诊断快照需要 Root。功能命中不代表界面效果已验证。")
             .setNegativeButton("取消",null).setPositiveButton("读取",(d,w)->{
@@ -575,19 +630,7 @@ public final class SettingsActivity extends Activity {
                     runOnUiThread(()->{
                         if(isFinishing()||isDestroyed())return;
                         if(rows.isEmpty()){if(evidenceSummary!=null)evidenceSummary.setText("未取得当前测试快照");Toast.makeText(this,"未取得有效诊断快照，请检查 Root 或先打开头条",Toast.LENGTH_LONG).show();return;}
-                        List<CommonDetailDialogs.Detail> details=new ArrayList<>();Map<String,Integer> counts=new LinkedHashMap<>();
-                        for(var row:rows){
-                            String state=stateTitle(row.state());counts.merge(state,1,Integer::sum);
-                            catalog.featureEvidence(row.key(),"最近检测："+state);
-                            Map<String,Long> n=row.counters();
-                            details.add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),
-                                "注册 "+n.getOrDefault("registered",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)));
-                        }
-                        StringJoiner summary=new StringJoiner(" · ");counts.forEach((key,count)->summary.add(key+" "+count));
-                        if(evidenceSummary!=null)evidenceSummary.setText(summary.toString());
-                        catalog.refreshEvidence();
-                        catalog.updateDashboardStatus("今日头条","已读取运行证据",prefs!=null,true);
-                        CommonDetailDialogs.details(theme,"功能检测 · "+rows.size()+" 项","最近快照不代表当前进程在线，也不代表实际可见效果。",details,true);
+                        presentEvidence(rows,0,true);
                     });
                 },"YToutiao-status").start();
             }),theme);

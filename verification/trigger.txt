@@ -1,1 +1,1 @@
-0.17.0 — category reset, structured evidence notes, save status and public release metadata check
+0.17.0 — validated runtime evidence IPC, system insets and in-place counters

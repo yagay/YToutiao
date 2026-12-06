@@ -128,7 +128,11 @@ public final class ToutiaoHook extends XposedModule {
         started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);
         try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
         diagnosticEpoch=prefs.getString("diagnostic_epoch","initial");detailedDiagnostics=flag("diagnostics");
-        diagnosticStore=new DiagnosticStore(appInfo,this::diagnosticSnapshot);
+        diagnosticStore=new DiagnosticStore(appInfo,()->{
+            String report=diagnosticSnapshot();
+            scanTransport.offerEvidence(report);
+            return report;
+        });
         diagnosticStore.start();
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);diagnostics.missing("feed:content-model",e);}
         installScanContext();
