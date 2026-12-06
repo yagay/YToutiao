@@ -1,1 +1,1 @@
-0.17.1 — unified platform dialog styling and evidence snapshot integrity regression
+0.17.1 — checkpoint header boundary regression and common dialog styling

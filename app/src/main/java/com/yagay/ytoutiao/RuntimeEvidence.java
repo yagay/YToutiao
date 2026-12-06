@@ -25,7 +25,7 @@ final class RuntimeEvidence {
         int section=report.indexOf("\n[features]",end);
         if(marker<0||section<0||marker>=section)return null;
         int stampStart=marker+"\ncheckpoint=".length(),stampEnd=report.indexOf('\n',stampStart);
-        if(stampEnd<0||stampEnd>=section)return null;
+        if(stampEnd<0||stampEnd>section)return null;
         long time;try{time=Long.parseLong(report.substring(stampStart,stampEnd));}catch(NumberFormatException invalid){return null;}
         if(time<=0||time>System.currentTimeMillis()+300000)return null;
         List<CommonFeatureReport.Row> rows=CommonFeatureReport.parse(report,KEYS);
