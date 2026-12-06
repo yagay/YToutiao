@@ -1,1 +1,1 @@
-0.15.0 — YCommon 0.2.2 settings transactions; no optional media sources
+YCommon 0.2.3 — shared bounded root commands and explicit host restart

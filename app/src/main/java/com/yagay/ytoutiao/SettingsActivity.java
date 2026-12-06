@@ -62,7 +62,7 @@ public final class SettingsActivity extends Activity {
         button(tools,"重试保存设置",this::save);
         addAppearance();
         LinearLayout backup=catalog.group(3,"配置管理");button(backup,"备份模块配置",()->chooseBackup(false));button(backup,"恢复模块配置",()->chooseBackup(true));button(backup,"恢复默认功能设置",this::resetSettings);
-        LinearLayout host=catalog.group(3,"宿主应用");button(host,"打开今日头条",this::openHost);button(host,"今日头条应用信息",this::openHostInfo);button(host,"隐藏／恢复模块桌面图标",this::launcherVisibility);
+        LinearLayout host=catalog.group(3,"宿主应用");button(host,"打开今日头条",this::openHost);button(host,"今日头条应用信息",this::openHostInfo);button(host,"检测 Root 权限",this::checkRootAccess);button(host,"重启今日头条（Root）",this::restartHost);button(host,"隐藏／恢复模块桌面图标",this::launcherVisibility);
         catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
         catalog.bulkActions(content,List.of("live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products"));
         catalog.bulkActions(mine,List.of("mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet"));
@@ -135,6 +135,34 @@ public final class SettingsActivity extends Activity {
     }
     private void openHost(){
         if(!com.yagay.common.CommonModuleActions.launch(this,ScanTransport.HOST))Toast.makeText(this,"未找到今日头条",Toast.LENGTH_SHORT).show();
+    }
+    private boolean rootOperationRunning;
+    private void checkRootAccess(){
+        if(rootOperationRunning)return;rootOperationRunning=true;
+        new Thread(()->{
+            boolean ok=com.yagay.hook.CommonRootCommand.authorized();
+            runOnUiThread(()->{
+                rootOperationRunning=false;
+                if(!isFinishing()&&!isDestroyed())Toast.makeText(this,ok?"Root 已授权":"Root 未授权或不可用",Toast.LENGTH_LONG).show();
+            });
+        },"YToutiao-root-check").start();
+    }
+    private void restartHost(){
+        if(rootOperationRunning)return;
+        new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("重启今日头条")
+            .setMessage("需要 Root。只停止当前 Android 用户的今日头条并重新打开，不清除数据。会中断当前阅读或播放。")
+            .setNegativeButton("取消",null).setPositiveButton("重启",(d,w)->{
+                if(rootOperationRunning)return;rootOperationRunning=true;
+                new Thread(()->{
+                    var result=com.yagay.hook.CommonRootCommand.stopPackage(ScanTransport.HOST,Set.of(ScanTransport.HOST),true);
+                    runOnUiThread(()->{
+                        rootOperationRunning=false;
+                        if(isDestroyed()||isFinishing())return;
+                        if(result.ok())openHost();
+                        else Toast.makeText(this,"重启失败："+result.status(),Toast.LENGTH_LONG).show();
+                    });
+                },"YToutiao-restart").start();
+            }).show();
     }
     private void openHostInfo(){
         if(!com.yagay.common.CommonModuleActions.appInfo(this,ScanTransport.HOST))Toast.makeText(this,"无法打开应用信息",Toast.LENGTH_SHORT).show();
