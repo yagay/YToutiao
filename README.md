@@ -7,3 +7,6 @@ Build: JDK17, Gradle 9.4.1, Android SDK37.0, python3 tools/checkout_common.py; g
 
 ## 0.4.0-integration
 Search middle page banner/top-bar eligibility, feed ad autoplay, search autoplay, author UID, product-bearing thread, mine-page containers, native background preference and media registration diagnostics, comment selection candidate. See docs/STATUS.md. CI manual only during development; no build or device validation performed.
+
+## 0.5.0-integration
+SharedHookDispatch for normal and semantic callbacks, persistent semantic mapping scoped by base/split APK DEX CRC/size and manifest identity, exact signature revalidation, channel order candidate and root-assisted navigation ID selection. No automatic CI; no compilation or device testing.

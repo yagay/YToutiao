@@ -22,14 +22,14 @@ public final class SettingsActivity extends Activity {
         var frame=com.yagay.xhongguo.ui.CommonSettingsPage.list(theme,16,24,true,false);root=frame.getContent();setContentView(frame.getScroll());
         root.setOnApplyWindowInsetsListener((v,insets)->{var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(16),bars.top+dp(16),dp(16),bars.bottom+dp(24));return insets;});root.requestApplyInsets();
         label(root,"YToutiao · Y头条",25);
-        label(root,"0.4.0-integration · 今日头条 17.6.9 候选适配",14);
+        label(root,"0.5.0-integration · 今日头条 17.6.9 候选适配",14);
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
         toggle(root,"enabled","启用模块");
         LinearLayout ads=group("广告清理");toggle(ads,"feed_ads","信息流广告");toggle(ads,"splash_ads","开屏容器隐藏（实验）");toggle(ads,"article_ads","文章广告（实验，重启恢复）");toggle(ads,"video_ads","短视频广告卡片（实验）");toggle(ads,"search_ads","搜索页横幅及顶部广告");toggle(ads,"ad_autoplay","禁止信息流广告自动播放");
         LinearLayout content=group("内容过滤");toggle(content,"live","直播");toggle(content,"video","视频");toggle(content,"wenda","问答");toggle(content,"series","系列视频（包含短剧，不保证仅短剧）");toggle(content,"novel","小说历史卡片");toggle(content,"short_video","短视频");toggle(content,"drama","热门短剧卡片");toggle(content,"red_packet","红包卡片");toggle(content,"follow_cards","推荐关注卡片（实验）");toggle(content,"commerce_cards","电商组合及问卷卡片（实验）");toggle(content,"products","含商品列表的微头条");toggle(content,"keywords_enabled","标题关键词");input(content,"keywords","每行一个关键词");toggle(content,"authors_enabled","作者昵称关键词");input(content,"authors","每行一个昵称关键词");toggle(content,"author_ids_enabled","作者 UID 精确过滤");input(content,"author_ids","每行一个 UID");toggle(content,"allow_empty","允许整页过滤为空");
-        LinearLayout nav=group("界面清理");toggle(nav,"tabs_enabled","底部导航过滤（实验）");input(nav,"tabs","每行一个真实 Tab ID（不填写名称）");toggle(nav,"channels_enabled","频道过滤（实验）");input(nav,"channels","每行一个实际频道键，可在日志查看");
+        LinearLayout nav=group("界面清理");toggle(nav,"tabs_enabled","底部导航过滤（实验）");input(nav,"tabs","每行一个真实 Tab ID（不填写名称）");toggle(nav,"channels_enabled","频道过滤（实验）");input(nav,"channels","每行一个实际频道键，可在日志查看");toggle(nav,"channel_sort","自定义频道顺序（实验）");input(nav,"channel_order","每行一个频道 ID，未列出的保留原顺序");button(nav,"从诊断日志选择导航和频道（Root）",this::chooseNav);
         LinearLayout mine=group("我的页面清理");toggle(mine,"mine_mall","商城及电商直播卡");toggle(mine,"mine_coin","金币／红包卡片");toggle(mine,"mine_banner","横幅推广");toggle(mine,"mine_brand","顶部品牌广告");toggle(mine,"mine_carousel","营销轮播");toggle(mine,"mine_ai","AI 入口");toggle(mine,"mine_audio","听书／音频卡片");toggle(mine,"mine_live","直播卡片");toggle(mine,"mine_playlet","短剧收藏卡片");
         LinearLayout playback=group("播放增强");toggle(playback,"background_play","使用官方后台播放（保留官方可用性限制）");toggle(playback,"search_autoplay","禁止搜索视频自动播放");
         LinearLayout reading=group("阅读增强");toggle(reading,"read_select","原生文章文本选择（实验）");toggle(reading,"read_comment_select","原生评论文本选择（实验）");
@@ -47,6 +47,31 @@ public final class SettingsActivity extends Activity {
     private void toggle(LinearLayout parent,String key,String title){Switch s=new Switch(this);s.setText(title);s.setTextColor(theme.getText());s.setChecked(prefs.getBoolean(key,false));s.setPadding(0,dp(8),0,dp(8));parent.addView(s);switches.put(key,s);}
     private void input(LinearLayout parent,String key,String hint){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(theme.getText());e.setHintTextColor(theme.getSecondary());e.setText(prefs.getString(key,""));e.setMinLines(2);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);parent.addView(e);inputs.put(key,e);}
     private void save(){try{SharedPreferences.Editor e=prefs.edit();switches.forEach((k,v)->e.putBoolean(k,v.isChecked()));inputs.forEach((k,v)->e.putString(k,v.getText().toString()));boolean ok=e.commit();Toast.makeText(this,ok?"已保存":"保存失败",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
+    private void chooseNav(){
+        new android.app.AlertDialog.Builder(this).setTitle("读取导航 ID")
+            .setMessage("只读取最近 YToutiao 日志中的 NAV_ID。先启用详细日志并打开头条首页。需要 Root；不会自动保存设置。")
+            .setNegativeButton("取消",null).setPositiveButton("读取",(d,w)->new Thread(()->{
+                String logs=RootLog.read();Map<String,Set<String>> found=new LinkedHashMap<>();
+                java.util.regex.Matcher m=java.util.regex.Pattern.compile("NAV_ID (tabs|channel) ([A-Za-z0-9_.:-]{1,120})").matcher(logs);
+                while(m.find())found.computeIfAbsent(m.group(1),k->new LinkedHashSet<>()).add(m.group(2));
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())showNavChoices(found);});
+            },"YToutiao-nav").start()).show();
+    }
+    private void showNavChoices(Map<String,Set<String>> found){
+        if(found.isEmpty()){Toast.makeText(this,"未发现导航 ID，请先刷新头条并检查 Root",Toast.LENGTH_LONG).show();return;}
+        ArrayList<String> ids=new ArrayList<>(),groups=new ArrayList<>(),labels=new ArrayList<>();
+        for(var entry:found.entrySet())for(String id:entry.getValue()){ids.add(id);groups.add(entry.getKey());labels.add((entry.getKey().equals("tabs")?"底部：":"频道：")+id);}
+        Set<String> tabs=Rules.lines(inputs.get("tabs").getText().toString()),channels=Rules.lines(inputs.get("channels").getText().toString());
+        boolean[] selected=new boolean[ids.size()];
+        for(int i=0;i<ids.size();i++)selected[i]=(groups.get(i).equals("tabs")?tabs:channels).contains(ids.get(i));
+        new android.app.AlertDialog.Builder(this).setTitle("勾选需要隐藏的入口")
+            .setMultiChoiceItems(labels.toArray(new String[0]),selected,(d,i,v)->selected[i]=v)
+            .setNegativeButton("取消",null).setPositiveButton("应用到草稿",(d,w)->{
+                for(int i=0;i<ids.size();i++){Set<String> set=groups.get(i).equals("tabs")?tabs:channels;if(selected[i])set.add(ids.get(i));else set.remove(ids.get(i));}
+                inputs.get("tabs").setText(String.join("\n",tabs));inputs.get("channels").setText(String.join("\n",channels));
+                Toast.makeText(this,"已填入草稿，请保存设置",Toast.LENGTH_SHORT).show();
+            }).show();
+    }
     private static final int ZIP_REQUEST=77;
     private volatile boolean includeRoot;
     private void exportZip(){
@@ -69,10 +94,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.4.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.5.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,false)).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.4.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.5.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }

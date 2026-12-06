@@ -16,6 +16,7 @@ import io.github.libxposed.api.XposedInterface;
 import com.yagay.hook.FailureFuse;
 import com.yagay.hook.HookRepairEngine;
 import com.yagay.hook.VerifiedResolution;
+import com.yagay.hook.SharedHookDispatch;
 import org.luckypray.dexkit.DexKitBridge;
 import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
@@ -51,6 +52,35 @@ public final class ToutiaoHook extends XposedModule {
     private final Map<TextView,Boolean> selectable=Collections.synchronizedMap(new WeakHashMap<>());
     private final HookRepairEngine engine=new HookRepairEngine(r->main.postDelayed(r,500),s->Log.i(TAG,s));
     private final Set<String> installed=new HashSet<>();
+    private record Route(String id,Before before,After after,FailureFuse fuse,Runnable failed){}
+    private final SharedHookDispatch<Method,Route,XposedInterface.Chain> dispatch=
+        new SharedHookDispatch<>((method,call)->{
+            var handle=hook(method).intercept(call::invoke);return handle::unhook;
+        },this::dispatchRoutes);
+    private Object dispatchRoutes(List<Route> routes,XposedInterface.Chain c)throws Throwable{
+        Object[] args=null;boolean conflict=false;
+        for(Route route:routes){
+            if(route.fuse().open()||route.before()==null)continue;
+            try{
+                Object[] changed=route.before().run(c);
+                if(changed!=null){if(args!=null)conflict=true;else args=changed;}
+                if(route.after()==null)route.fuse().success();
+            }catch(Exception|LinkageError e){routeFailure(route,e);}
+        }
+        // Two independent rewrites must not silently overwrite each other.
+        Object result=(args==null||conflict)?c.proceed():c.proceed(args);
+        for(Route route:routes){
+            if(route.fuse().open()||route.after()==null)continue;
+            try{result=route.after().run(c,result);route.fuse().success();}
+            catch(Exception|LinkageError e){routeFailure(route,e);}
+        }
+        if(conflict)event("dispatch:conflict","kept original args");
+        return result;
+    }
+    private void routeFailure(Route route,Throwable e){
+        if(route.fuse().failure())route.failed().run();
+        event(route.id()+":error",e.getClass().getSimpleName());
+    }
     private boolean flag(String key){return prefs!=null && prefs.getBoolean(key,false);}
     private boolean enabled(String key){return flag("enabled")&&flag(key);}
     private String value(String key){return prefs==null?"":prefs.getString(key,"");}
@@ -67,10 +97,10 @@ public final class ToutiaoHook extends XposedModule {
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
         installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installPlayback();
-        Log.i(TAG,"Ready: "+engine.summary());
+        Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());
         try{listener=(p0,k)->{
             if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
-            if("diagnostics".equals(k))Log.i(TAG,engine.summary());
+            if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
@@ -114,14 +144,8 @@ public final class ToutiaoHook extends XposedModule {
         if(!installed.add(s.key()))return;
         try{
             engine.install(id,(failed,repairing)->{
-                Method m=resolve(s,repairing);FailureFuse fuse=new FailureFuse(3);
-                var handle=hook(m).intercept(c->{
-                    Object[] args=null;
-                    if(!fuse.open()&&before!=null)try{args=before.run(c);fuse.success();}catch(Exception|LinkageError e){if(fuse.failure())failed.run();event(id+":error",e.getClass().getSimpleName());}
-                    Object original=args==null?c.proceed():c.proceed(args);
-                    if(!fuse.open()&&after!=null)try{Object next=after.run(c,original);fuse.success();return next;}catch(Exception|LinkageError e){if(fuse.failure())failed.run();event(id+":error",e.getClass().getSimpleName());}
-                    return original;
-                });
+                Method m=resolve(s,repairing);
+                var handle=dispatch.subscribe(m,0,new Route(id,before,after,new FailureFuse(3),failed));
                 Log.i(TAG,"Matched "+id+" "+m.toGenericString());return handle::unhook;
             },flag("auto_repair"));
         }catch(Exception|LinkageError e){installed.remove(s.key());Log.w(TAG,"Unmatched "+id,e);}
@@ -170,17 +194,11 @@ public final class ToutiaoHook extends XposedModule {
     private void registerSemanticGate(String id,String marker,String flagKey){
         try{
             engine.install(id,(failed,repairing)->{
-                Method m=SemanticResolver.searchGate(appInfo,loader,marker);
-                FailureFuse fuse=new FailureFuse(3);
-                var handle=hook(m).intercept(c->{
-                    Object original=c.proceed();
-                    if(fuse.open())return original;
-                    try{
-                        if(enabled(flagKey)&&Boolean.TRUE.equals(original)){event(id+":blocked","native eligibility");return false;}
-                        fuse.success();
-                    }catch(Exception|LinkageError e){if(fuse.failure())failed.run();event(id+":error",e.getClass().getSimpleName());}
+                Method m=SemanticResolver.searchGate(appInfo,loader,marker,diskCache,repairing);
+                var handle=dispatch.subscribe(m,0,new Route(id,null,(c,original)->{
+                    if(enabled(flagKey)&&Boolean.TRUE.equals(original)){event(id+":blocked","native eligibility");return false;}
                     return original;
-                });
+                },new FailureFuse(3),failed));
                 event(id+":registered",m.getDeclaringClass().getName()+"#"+m.getName());return handle::unhook;
             },flag("auto_repair"));
         }catch(Exception|LinkageError e){Log.w(TAG,"Semantic gate unmatched "+id,e);}
@@ -264,11 +282,11 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installNavigation(){
         register("tabs",new Spec("com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer","updateTabs",void.class,"java.util.List","java.util.List","com.ss.android.article.base.feature.personalize.model.event.PersonalizeTabLoadedEvent"),c->{
-            if(adapter==null||!(c.getArg(0) instanceof List<?> a)||!(c.getArg(1) instanceof List<?> b))return null;
+            if(!(c.getArg(0) instanceof List<?> a)||!(c.getArg(1) instanceof List<?> b))return null;
             // Preserve the old ID list; the native method uses it for removal bookkeeping.
             if(b.isEmpty()||b.stream().anyMatch(o->!(o instanceof String)))return null;
             Set<String> blocked=Rules.lines(value("tabs"));ArrayList<Object> next=new ArrayList<>();
-            for(Object o:b){String id=(String)o;if(flag("diagnostics"))event("tabs:observed",id);
+            for(Object o:b){String id=(String)o;observeId("tabs",id);
                 if(!enabled("tabs_enabled")||!blocked.contains(id)||id.equals(currentTab)||Set.of("home","recommend","main","mine","__all__").contains(id))next.add(o);}
             if(next.isEmpty()||next.size()==b.size())return null;
             Object[] args=c.getArgs().toArray();args[1]=next;event("tabs:removed","count="+(b.size()-next.size()));return args;
@@ -277,13 +295,28 @@ public final class ToutiaoHook extends XposedModule {
         register("channels",new Spec("com.ss.android.article.base.feature.main.service.CategoryManagerService","filterInValidCategory",void.class,"java.util.LinkedHashMap"),null,(c,r)->{
             if(!(c.getArg(0) instanceof LinkedHashMap<?,?> map)||map.isEmpty())return r;
             Set<String> keys=Rules.lines(value("channels"));Set<Object> remove=new HashSet<>();
-            for(Object k:map.keySet())if(k instanceof String s){if(flag("diagnostics"))event("channel:observed",s);if(keys.contains(s)&&!Set.of("__all__","recommend","home","main").contains(s))remove.add(k);}
-            if(enabled("channels_enabled")&&!remove.isEmpty()&&remove.size()<map.size()){map.keySet().removeAll(remove);event("channel:removed","count="+remove.size());}return r;
-        });
-        register("tabs:observe",new Spec(MAIN,"getMainTabList",List.class),null,(c,r)->{
-            if(flag("diagnostics")&&r instanceof List<?> list)for(Object o:list){String s=tag(o);if(!s.isEmpty())event("tabs:observed",s);}
+            for(Object k:map.keySet())if(k instanceof String s){observeId("channel",s);if(keys.contains(s)&&!Set.of("__all__","recommend","home","main").contains(s))remove.add(k);}
+            if(enabled("channels_enabled")&&!remove.isEmpty()&&remove.size()<map.size()){map.keySet().removeAll(remove);event("channel:removed","count="+remove.size());}
+            if(enabled("channel_sort"))sortChannels(map);
             return r;
         });
+        register("tabs:observe",new Spec(MAIN,"getMainTabList",List.class),null,(c,r)->{
+            if(r instanceof List<?> list)for(Object o:list){String s=tag(o);if(!s.isEmpty())observeId("tabs",s);}
+            return r;
+        });
+    }
+    @SuppressWarnings({"rawtypes","unchecked"})
+    private void sortChannels(LinkedHashMap<?,?> raw){
+        List<String> order=new ArrayList<>(Rules.lines(value("channel_order")));if(order.isEmpty())return;
+        LinkedHashMap map=raw;LinkedHashMap next=new LinkedHashMap();
+        for(String id:order)if(map.containsKey(id))next.put(id,map.get(id));
+        next.putAll(map);
+        if(!new ArrayList<>(map.keySet()).equals(new ArrayList<>(next.keySet()))){map.clear();map.putAll(next);event("channel:sorted","native ordered map");}
+    }
+    private final Set<String> loggedIds=ConcurrentHashMap.newKeySet();
+    private void observeId(String group,String id){
+        if(!flag("diagnostics")||id==null||!id.matches("[A-Za-z0-9_.:-]{1,120}"))return;
+        if(loggedIds.size()<512&&loggedIds.add(group+":"+id))Log.i(TAG,"NAV_ID "+group+" "+id);
     }
     private String tag(Object o){if(o instanceof String s)return s;return adapter==null?"":adapter.str(o,"getTabTag");}
     private void installReading(){
@@ -303,7 +336,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installPlayback(){
         // Only the user's local preference; retain official server availability, scene and audio-focus guards.
-        register("background:user-setting",new Spec("com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$Impl","isBackgroundPlayByUser",boolean.class),null,(c,r)->{
+        register("background:user-setting",new Spec("com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$$Impl","isBackgroundPlayByUser",boolean.class),null,(c,r)->{
             if(enabled("background_play")&&!Boolean.TRUE.equals(r)){event("background:local-enabled","native user preference");return true;}return r;
         });
         register("background:effective",new Spec("com.bytedance.video.shortvideo.ShortVideoSettingsManager","isBackgroundPlayEnabled",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:effective",String.valueOf(r));return r;});

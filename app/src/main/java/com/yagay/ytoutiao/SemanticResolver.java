@@ -7,7 +7,23 @@ import java.lang.reflect.*;
 import java.util.*;
 
 final class SemanticResolver {
-    static Method searchGate(ApplicationInfo info,ClassLoader loader,String marker)throws Exception{
+    private static boolean valid(Method m){
+        return m!=null&&m.getReturnType()==boolean.class&&!Modifier.isAbstract(m.getModifiers())&&!Modifier.isStatic(m.getModifiers())&&!m.isBridge()&&m.getParameterCount()==1&&!m.getParameterTypes()[0].isPrimitive();
+    }
+    static Method searchGate(ApplicationInfo info,ClassLoader loader,String marker,ResolutionCache cache,boolean force)throws Exception{
+        String key="semantic:search-gate:v1:"+marker;
+        if(!force&&cache!=null){
+            String value=cache.get(key);
+            if(value!=null)try{
+                String[] a=value.split("#",-1);
+                if(a.length==3){
+                    Class<?> owner=Class.forName(a[0],false,loader),param=Class.forName(a[2],false,loader);
+                    Method m=owner.getDeclaredMethod(a[1],param);
+                    if(valid(m))return m;
+                }
+            }catch(ReflectiveOperationException|LinkageError ignored){}
+        }
+        if(cache!=null)cache.remove(key);
         System.loadLibrary("dexkit");
         ArrayList<String> paths=new ArrayList<>();paths.add(info.sourceDir);
         if(info.splitSourceDirs!=null)Collections.addAll(paths,info.splitSourceDirs);
@@ -15,13 +31,11 @@ final class SemanticResolver {
         for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
             var result=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
                 .returnType("boolean").usingStrings(marker,"isComponentEnable: mSearchAdConfig is null")));
-            for(var data:result){
-                Method m=data.getMethodInstance(loader);
-                if(m.getReturnType()!=boolean.class||Modifier.isAbstract(m.getModifiers())||Modifier.isStatic(m.getModifiers())||m.getParameterCount()!=1||m.getParameterTypes()[0].isPrimitive())continue;
-                matches.add(m);
-            }
+            for(var data:result){Method m=data.getMethodInstance(loader);if(valid(m))matches.add(m);}
         }
         if(matches.size()!=1)throw new NoSuchMethodException(marker+" candidates="+matches.size());
-        return matches.get(0);
+        Method m=matches.get(0);
+        if(cache!=null)cache.put(key,m.getDeclaringClass().getName()+"#"+m.getName()+"#"+m.getParameterTypes()[0].getName());
+        return m;
     }
 }
