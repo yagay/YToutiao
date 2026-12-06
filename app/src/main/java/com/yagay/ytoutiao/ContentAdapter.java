@@ -35,16 +35,23 @@ final class ContentAdapter {
         Object classification=read(k,"getArticleClassification");
         Object base=read(k,"getArticleBase");
         String title=str(base,"getTitle");if(title.isEmpty()) title=str(a,"getTitle");
-        boolean ad=bool(classification,"isAD");
+        String name=o==null?"":o.getClass().getName();
+        boolean videoAd=name.equals("com.bytedance.news.ad.shortvideo.ShortVideoAdCell");
+        boolean ad=bool(classification,"isAD") || videoAd;
         boolean live=bool(a,"isLiveVideo") || (o!=null && o.getClass().getName().equals("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell"));
         boolean video=bool(a,"isVideoArticle")||bool(classification,"isLongVideo");
         boolean wenda=bool(classification,"isWenda");
         Set<String> types=new HashSet<>();
         Object series=read(k,"getPSeriesInfo");
         if(!str(series,"getPSeriesID").isEmpty() && !"0".equals(str(series,"getPSeriesID")))types.add("series");
-        if(o!=null && o.getClass().getName().equals("com.bytedance.article.model.NovelHistoryCell"))types.add("novel");
+        if(name.equals("com.bytedance.article.model.NovelHistoryCell"))types.add("novel");
+        if(name.equals("com.ss.android.ugc.detail.detail.videocard.hotplaylet.RecentHotPlayletCellRef"))types.add("drama");
+        if(name.equals("com.ss.android.article.base.feature.feed.provider.RedPacketCellProvider$RedPacketCell"))types.add("red_packet");
+        if(name.equals("com.bytedance.article.common.model.feed.RecommendFollowDividerCell")||name.equals("com.bytedance.smallvideo.feed.cell.UGCVideoRecommendUserCell"))types.add("follow_cards");
+        if(name.equals("com.bytedance.live_ecommerce.docker.combination.cell.LiveCombinationCell")||name.equals("com.bytedance.live_ecommerce.docker.questionnaire.ECQuestionnaireCell"))types.add("commerce_cards");
+        if(videoAd)types.add("video_ads");
         // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
-        if(bool(a,"isUgcVideo") || (read(k,"getShortVideoCustom")!=null && video))types.add("short_video");
+        if(bool(a,"isUgcVideo") || name.equals("com.bytedance.smallvideo.feed.cell.SmallVideoCell"))types.add("short_video");
         String author=str(a,"getUserName");
         return new Rules.Item(true,ad,live,video,wenda,title,author,Set.copyOf(types));
     }

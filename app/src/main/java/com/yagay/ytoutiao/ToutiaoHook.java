@@ -37,6 +37,10 @@ public final class ToutiaoHook extends XposedModule {
     private ClassLoader loader;
     private ApplicationInfo appInfo;
     private boolean started;
+    private volatile SharedPreferences.OnSharedPreferenceChangeListener listener;
+    private ResolutionCache diskCache;
+    private final ThreadLocal<Integer> videoFeedDepth=ThreadLocal.withInitial(()->0);
+    private volatile String currentTab="";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<String,Method> resolutions=new ConcurrentHashMap<>();
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
@@ -55,24 +59,33 @@ public final class ToutiaoHook extends XposedModule {
     }
     @Override public synchronized void onPackageReady(XposedModuleInterface.PackageReadyParam p){
         if(!HOST.equals(p.getPackageName()) || !p.isFirstPackage() || started || !HOST.equals(Application.getProcessName()))return;
-        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();
+        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);
         try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installAds();installNavigation();installReading();installPlayback();
+        installVideoFeed();installAds();installNavigation();installReading();installPlayback();
         Log.i(TAG,"Ready: "+engine.summary());
-        try{prefs.registerOnSharedPreferenceChangeListener((p0,k)->{
+        try{listener=(p0,k)->{
             if(k==null||k.equals("enabled")||k.equals("article_ads")||k.equals("read_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary());
-        });}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
+        };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
         String key(){return owner+"#"+name+Arrays.toString(params);}
         boolean valid(Method m){return m!=null&&m.getDeclaringClass().getName().equals(owner)&&m.getName().equals(name)&&m.getReturnType()==result&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&Arrays.equals(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new),params);}
     }
+    private Method exactMethod(Spec s)throws ReflectiveOperationException{
+        Class<?> c=Class.forName(s.owner(),false,loader);Method found=null;
+        for(Method m:c.getDeclaredMethods())if(s.valid(m)){if(found!=null)throw new NoSuchMethodException("ambiguous "+s.key());found=m;}
+        if(found==null)throw new NoSuchMethodException(s.key());return found;
+    }
     private Method resolve(Spec spec,boolean force)throws ReflectiveOperationException{
-        return VerifiedResolution.resolve(force,()->resolutions.get(spec.key()),()->resolutions.remove(spec.key()),m->resolutions.put(spec.key(),m),()->{
+        return VerifiedResolution.resolve(force,()->{
+            Method m=resolutions.get(spec.key());if(m!=null)return m;
+            if(diskCache!=null&&diskCache.contains(spec.key()))try{return exactMethod(spec);}catch(ReflectiveOperationException|LinkageError ignored){}
+            return null;
+        },()->{resolutions.remove(spec.key());if(diskCache!=null)diskCache.remove(spec.key());},m->{resolutions.put(spec.key(),m);if(diskCache!=null)diskCache.put(spec.key());},()->{
             Class<?> c=Class.forName(spec.owner(),false,loader);
             List<Method> exact=new ArrayList<>();
             for(Method m:c.getDeclaredMethods())if(spec.valid(m))exact.add(m);
@@ -108,17 +121,42 @@ public final class ToutiaoHook extends XposedModule {
                     return original;
                 });
                 Log.i(TAG,"Matched "+id+" "+m.toGenericString());return handle::unhook;
-            },true);
+            },flag("auto_repair"));
         }catch(Exception|LinkageError e){installed.remove(s.key());Log.w(TAG,"Unmatched "+id,e);}
     }
     private void installFeed(String owner){
         register("feed:"+owner,new Spec(owner,"onArticleListReceived",void.class,"java.util.List","boolean","com.bytedance.android.xfeed.query.ResponseEntity"),c->{
             Rules.Config cfg=config();if(adapter==null||!cfg.enabled()||!(c.getArg(0) instanceof List<?> list))return null;
-            List<?> result=Rules.filtered(list,o->{Rules.Item i=adapter.adapt(o);return cfg.matches(i)||i.recognized()&&i.types().stream().anyMatch(this::flag);},cfg.allowEmpty());
+            List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.allowEmpty());
             event("feed:seen","size="+list.size());
             if(result==list)return null;
             Object[] args=c.getArgs().toArray();args[0]=result;event("feed:removed","count="+(list.size()-result.size()));return args;
         },null);
+    }
+    private boolean shouldDrop(Rules.Config cfg,Object value){
+        Rules.Item i=adapter.adapt(value);
+        return cfg.matches(i)||i.recognized()&&i.types().stream().anyMatch(this::flag);
+    }
+    private void installVideoFeed(){
+        Spec presenter=new Spec("com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter","b2",void.class,"boolean","com.bytedance.smallvideo.depend.feed.IFeedResponse");
+        try{
+            resolve(presenter,false);
+            if(installed.add(presenter.key())){
+                engine.install("video:feed-scope",(failed,repairing)->{
+                    var handle=hook(resolve(presenter,repairing)).intercept(c->{
+                        int depth=videoFeedDepth.get();videoFeedDepth.set(depth+1);
+                        try{return c.proceed();}finally{if(depth==0)videoFeedDepth.remove();else videoFeedDepth.set(depth);}
+                    });return handle::unhook;
+                },false);
+            }
+            register("video:feed-list",new Spec("X.Kn3","getData",List.class),null,(c,r)->{
+                Rules.Config cfg=config();
+                if(videoFeedDepth.get()==0||!cfg.enabled()||adapter==null||!(r instanceof List<?> list))return r;
+                List<?> result=Rules.filtered(list,o->shouldDrop(cfg,o),cfg.allowEmpty());
+                if(result!=list)event("video:feed-removed","count="+(list.size()-result.size()));
+                return result;
+            });
+        }catch(Exception|LinkageError ex){Log.w(TAG,"Short video feed unavailable",ex);}
     }
     private void installAds(){
         register("splash",new Spec(SPLASH,"tryShowSplashTopView",void.class,"boolean"),null,(c,r)->{
@@ -128,7 +166,7 @@ public final class ToutiaoHook extends XposedModule {
             main.post(()->{try{
                 if(!enabled("splash_ads")||target==null||skipped.containsKey(target))return;
                 if(adapter==null||!(adapter.bool(target,"isSplashAdShow")||adapter.bool(target,"isTopViewAdShowing")))return;
-                skipped.put(target,Boolean.TRUE);target.getClass().getMethod("skipAd").invoke(target);event("splash:skip","native skipAd");
+                skipped.put(target,Boolean.TRUE);target.getClass().getMethod("skipAd").invoke(target);event("splash:hide","native container hide only");
             }catch(Exception|LinkageError e){event("splash:skip-error",e.getClass().getSimpleName());}});
             return r;
         });
@@ -157,21 +195,19 @@ public final class ToutiaoHook extends XposedModule {
     private void installNavigation(){
         register("tabs",new Spec("com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer","updateTabs",void.class,"java.util.List","java.util.List","com.ss.android.article.base.feature.personalize.model.event.PersonalizeTabLoadedEvent"),c->{
             if(adapter==null||!(c.getArg(0) instanceof List<?> a)||!(c.getArg(1) instanceof List<?> b))return null;
-            Set<String> blocked=Rules.lines(value("tabs"));if(a.size()!=b.size()||a.isEmpty())return null;
-            ArrayList<Object> aa=new ArrayList<>(),bb=new ArrayList<>();
-            for(int i=0;i<a.size();i++){
-                String x=tag(a.get(i)),y=tag(b.get(i));
-                if(x.isEmpty()||!x.equals(y))return null;
-                if(flag("diagnostics"))event("tabs:observed",x);
-                if(!enabled("tabs_enabled")||!blocked.contains(x)){aa.add(a.get(i));bb.add(b.get(i));}
-            }
-            if(aa.isEmpty()||aa.size()==a.size())return null;
-            Object[] args=c.getArgs().toArray();args[0]=aa;args[1]=bb;return args;
+            // Preserve the old ID list; the native method uses it for removal bookkeeping.
+            if(b.isEmpty()||b.stream().anyMatch(o->!(o instanceof String)))return null;
+            Set<String> blocked=Rules.lines(value("tabs"));ArrayList<Object> next=new ArrayList<>();
+            for(Object o:b){String id=(String)o;if(flag("diagnostics"))event("tabs:observed",id);
+                if(!enabled("tabs_enabled")||!blocked.contains(id)||id.equals(currentTab)||Set.of("home","recommend","main","mine","__all__").contains(id))next.add(o);}
+            if(next.isEmpty()||next.size()==b.size())return null;
+            Object[] args=c.getArgs().toArray();args[1]=next;event("tabs:removed","count="+(b.size()-next.size()));return args;
         },null);
+        register("tabs:current",new Spec(MAIN,"getCurrentTabId",String.class),null,(c,r)->{if(r instanceof String s)currentTab=s;return r;});
         register("channels",new Spec("com.ss.android.article.base.feature.main.service.CategoryManagerService","filterInValidCategory",void.class,"java.util.LinkedHashMap"),null,(c,r)->{
             if(!(c.getArg(0) instanceof LinkedHashMap<?,?> map)||map.isEmpty())return r;
             Set<String> keys=Rules.lines(value("channels"));Set<Object> remove=new HashSet<>();
-            for(Object k:map.keySet())if(k instanceof String s){if(flag("diagnostics"))event("channel:observed",s);if(keys.contains(s))remove.add(k);}
+            for(Object k:map.keySet())if(k instanceof String s){if(flag("diagnostics"))event("channel:observed",s);if(keys.contains(s)&&!Set.of("__all__","recommend","home","main").contains(s))remove.add(k);}
             if(enabled("channels_enabled")&&!remove.isEmpty()&&remove.size()<map.size()){map.keySet().removeAll(remove);event("channel:removed","count="+remove.size());}return r;
         });
         register("tabs:observe",new Spec(MAIN,"getMainTabList",List.class),null,(c,r)->{
@@ -181,8 +217,8 @@ public final class ToutiaoHook extends XposedModule {
     }
     private String tag(Object o){if(o instanceof String s)return s;return adapter==null?"":adapter.str(o,"getTabTag");}
     private void installReading(){
-        // Restrict to native ArticleMainActivity content TextViews with explicit article content resource IDs.
-        register("reading:select",new Spec(MAIN,"onWindowFocusChanged",void.class,"boolean"),null,(c,r)->{
+        for(String owner:List.of("com.bytedance.ugc.article.detail.container.ArticleDetailActivity","com.bytedance.ugc.article.detail.kmp.impl.activity.ArticleDetailKmpActivity"))
+        register("reading:select:"+owner,new Spec(owner,"onWindowFocusChanged",void.class,"boolean"),null,(c,r)->{
             if(!enabled("read_select")||!Boolean.TRUE.equals(c.getArg(0))||!(c.getThisObject() instanceof Activity a))return r;
             ArrayDeque<View> queue=new ArrayDeque<>();queue.add(a.getWindow().getDecorView());int visited=0;
             while(!queue.isEmpty()&&visited++<500){
@@ -199,6 +235,11 @@ public final class ToutiaoHook extends XposedModule {
         // Observe native background state; do not forge service state or enable an unverified paid capability.
         register("background:state",new Spec(BG,"isBackgroundPlayNow",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:state",String.valueOf(r));return r;});
         register("background:switch",new Spec(BG,"onSwitchChange",void.class,"boolean","android.content.Context","boolean"),null,(c,r)->{event("background:switch","native state changed");return r;});
+        String controller="com.ixigua.feature.video.player.background.BackgroundPlayController";
+        for(String name:List.of("onAppBackground","onAppForeground","onContinueInBackground","onPauseInBackground","onCancelBackgroundPlay"))register("background:"+name,new Spec(controller,name,void.class),null,(c,r)->{if(flag("diagnostics"))event("background:"+name,"native lifecycle");return r;});
+        String meta="com.android.bytedance.player.background.MetaBackgroundPlayImpl";
+        register("background:focus-gain",new Spec(meta,"onAudioFocusGain",void.class,"androidx.lifecycle.Lifecycle"),null,(c,r)->{if(flag("diagnostics"))event("background:focus-gain","native");return r;});
+        register("background:focus-loss",new Spec(meta,"onAudioFocusLoss",void.class,"com.bytedance.metasdk.api.IMetaPlayItem","androidx.lifecycle.Lifecycle"),null,(c,r)->{if(flag("diagnostics"))event("background:focus-loss","native");return r;});
         // The host interface is abstract. Concrete player implementations must be separately identified.
     }
 }

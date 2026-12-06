@@ -1,6 +1,6 @@
 # YToutiao / Y头条
-Modern API 102 Android module for 今日头条 17.6.9 (com.ss.android.article.news), package com.yagay.ytoutiao. ARM64, minSdk 31, SDK 37, pinned YCommon 0.1.10.
-## 0.2.0-candidate
-Seven development areas advanced, not feature-complete. Feed filters, experimental splash and article ad cleanup, series/novel/short-video filtering, exact tab/channel rules, native reading selection, background/video/search ad diagnostic probes, shared resolution and limited automatic hook repair, common theme and settings page. All modification switches default off. Read [STATUS](docs/STATUS.md) before testing.
-Enable in LSPosed, select official host, enable module and desired switches in YToutiao, save, force-stop host once, then refresh feeds. Log tag YToutiao. Search/video ad blocking, background override, full media session, persistent mapping, precise drama/shop filters and full host diagnostic export are not implemented.
-Build with JDK 17, SDK 37, Gradle 9.4.1: python3 tools/checkout_common.py; gradle :app:testDebugUnitTest :app:assembleDebug. No original APK redistributed.
+Modern LSPosed API 102 module for 今日头条 17.6.9, com.yagay.ytoutiao, official host com.ss.android.article.news. ARM64, SDK37, pinned YCommon 0.1.10.
+## 0.3.0-candidate
+Seven development areas advanced, not feature-complete. Information feed and scoped short-video ad candidates, article ads, splash container hide, selected content card filters, tabs/channels, native text selection, persistent signature markers, bounded repair, common UI and optional root diagnostic ZIP. Search ad and native background/audio focus are diagnostic probes only. Full scope and method-body evidence: [STATUS](docs/STATUS.md).
+Enable module and official host in LSPosed, select switches and save, force-stop host once. Test experimental rules individually; disable a rule and restart if needed. Logs tagged YToutiao; export ZIP through settings.
+Build: JDK17, Gradle 9.4.1, Android SDK37.0, python3 tools/checkout_common.py; gradle :app:testDebugUnitTest :app:assembleDebug. No original APK redistributed. Compilation and physical device verification required.
