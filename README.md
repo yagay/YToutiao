@@ -41,3 +41,6 @@ Xhongguo-style module appearance (system/light/dark/black, density, palette/cust
 
 ## 0.15.0-neutral-common
 Uses YCommon 0.2.0 neutral base: explicit settings capabilities, host-supplied labels/keys, shared typed schema, shared native list filtering/sorting, common module actions. Optional launcher alias visibility retains direct LSPosed settings Activity; hiding requires framework connection and user confirmation.
+
+## 0.17.0
+Common 0.2.9 dashboard and nested feature/module categories, appearance/entry/diagnostic search, default favorites, remembered position, guarded external preference refresh, structured runtime evidence and shared selection/order/backup dialogs. Explicit Root stop/restart. No host hook change. No unverified update feed or in-host panel entry added.

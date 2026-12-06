@@ -1,1 +1,1 @@
-0.16.0 — dashboard, status/tool layout and settings row density
+0.17.0 — nested module catalog, structured diagnostics, shared dialogs and lifecycle
