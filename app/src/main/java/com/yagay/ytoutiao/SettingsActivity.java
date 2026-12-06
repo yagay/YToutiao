@@ -14,6 +14,7 @@ public final class SettingsActivity extends Activity {
     private boolean restoringSettings;
     private final Map<String,CompoundButton> switches=new LinkedHashMap<>();
     private final Map<String,EditText> inputs=new LinkedHashMap<>();
+    private final Map<String,String> settingTitles=new LinkedHashMap<>();
     private ScanTransport.Snapshot scanSnapshot;
     private TextView scanStatus;
     private com.yagay.xhongguo.ui.CommonCatalogHost catalog;
@@ -22,7 +23,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
-        switches.clear();inputs.clear();
+        switches.clear();inputs.clear();settingTitles.clear();
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         appearance=getSharedPreferences("module_appearance",MODE_PRIVATE);
         theme=new com.yagay.xhongguo.ui.UiTheme(this,appearance,null,false);
@@ -75,9 +76,11 @@ public final class SettingsActivity extends Activity {
     @Override protected void onPause(){if(catalog!=null&&prefs!=null)catalog.flushDraft();super.onPause();}
     private void button(LinearLayout p,String text,Runnable action){catalog.action(p,text,action);}
     private void toggle(LinearLayout parent,String key,String title){
+        settingTitles.put(key,title);
         switches.put(key,catalog.toggle(parent,key,title,FeatureDescriptions.describe(key),prefs.getBoolean(key,Rules.defaultFlag(key))));
     }
     private void input(LinearLayout parent,String key,String hint){
+        settingTitles.put(key,key.equals("default_speed")?"默认倍速值":hint);
         String stored=prefs.getString(key,"");
         String initial=key.equals("default_speed")&&stored.isBlank()?"1.0":stored;
         inputs.put(key,catalog.input(parent,key,hint,initial,raw->{
@@ -202,11 +205,20 @@ public final class SettingsActivity extends Activity {
         save();
     }
     private void confirmTransfer(Map<String,Object> values,String heading){
-        Map<String,Object> current=collectDraft();int changed=0;
-        for(var e:values.entrySet())if(!Objects.equals(current.get(e.getKey()),e.getValue()))changed++;
-        if(changed==0){Toast.makeText(this,"当前设置已一致",Toast.LENGTH_SHORT).show();return;}
+        Map<String,Object> current=collectDraft();
+        List<String> keys=com.yagay.common.CommonConfigPlan.changedKeys(current,values,false,current::containsKey);
+        if(keys.isEmpty()){Toast.makeText(this,"当前设置已一致",Toast.LENGTH_SHORT).show();return;}
+        StringBuilder preview=new StringBuilder("将更改 "+keys.size()+" 项模块功能配置。保留账号、缓存、扫描目录、诊断记录和模块外观；未包含的设置保持不变。\n\n");
+        Map<String,String> navigationNames=Map.of("tabs","底部导航隐藏规则","channels","频道隐藏规则","channel_order","频道排序规则");
+        for(String key:keys){
+            preview.append(settingTitles.getOrDefault(key,navigationNames.getOrDefault(key,key))).append("：");
+            Object before=current.get(key),after=values.get(key);
+            if(before instanceof Boolean old&&after instanceof Boolean next)preview.append(old?"开启":"关闭").append(" → ").append(next?"开启":"关闭");
+            else preview.append("配置值已修改");
+            preview.append('\n');
+        }
         new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(heading)
-            .setMessage("将更改 "+changed+" 项模块功能配置。保留账号、缓存、自动扫描目录、诊断记录及模块外观；未包含的设置保持不变。")
+            .setMessage(preview.toString())
             .setNegativeButton("取消",null).setPositiveButton("应用",(dialog,w)->{
                 if(prefs!=null)applyDraft(values);
             }).show();

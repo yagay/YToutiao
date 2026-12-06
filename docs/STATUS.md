@@ -53,3 +53,5 @@ Automatic discovery follow-up: native order changes now update cached order even
 YCommon 0.2.2: adopts typed settings write and callback ownership corrections. YToutiao intentionally does not opt in to common-media; its own host playback and data rules are unchanged. The independent lock is updated for the settings fixes.
 
 0.2.3 adopts common bounded Root capture, redacts raw runtime log text, and adds explicit user-confirmed Root detection/restart. Structured scan/diagnostic files retain their schema and reject truncated snapshots. No changes to host hook or media behavior. No optional media dependency.
+
+0.2.4 uses the shared merge-import difference planner; backup restore and reset preview changed option names and Boolean transitions without displaying private filter text. Host playback and cleanup behavior unchanged.
