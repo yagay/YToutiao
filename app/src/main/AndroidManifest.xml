@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries><package android:name="com.ss.android.article.news"/></queries>
     <application android:name=".ToutiaoApp" android:label="YToutiao" android:description="@string/module_description" android:theme="@style/YCommonAppTheme" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
         <provider android:name=".ScanProvider" android:authorities="com.yagay.ytoutiao.scan" android:exported="true" android:grantUriPermissions="false"/>

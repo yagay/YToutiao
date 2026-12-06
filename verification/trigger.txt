@@ -1,1 +1,1 @@
-YCommon 0.2.4 — shared Root operations and backup difference preview
+YCommon 0.2.6 — optional module shortcuts, shared menu inventory and settings dependencies

@@ -58,17 +58,8 @@ final class ScanTransport {
         }return List.copyOf(out);
     }
     static File file(Context c){return new File(c.getFilesDir(),FILE);}
-    static synchronized void write(File f,String text)throws IOException{
-        byte[] bytes=text.getBytes(StandardCharsets.UTF_8);if(bytes.length>LIMIT)throw new IOException("snapshot too large");
-        AtomicFile a=new AtomicFile(f);FileOutputStream out=null;
-        try{out=a.startWrite();out.write(bytes);a.finishWrite(out);}
-        catch(IOException|RuntimeException e){if(out!=null)a.failWrite(out);throw e;}
-    }
-    static synchronized String read(File f)throws IOException{
-        AtomicFile a=new AtomicFile(f);try(FileInputStream in=a.openRead()){
-            byte[] bytes=in.readNBytes(LIMIT+1);if(bytes.length>LIMIT)throw new IOException("snapshot too large");return new String(bytes,StandardCharsets.UTF_8);
-        }
-    }
+    static synchronized void write(File f,String text)throws IOException{com.yagay.common.CommonAtomicText.write(f,text,LIMIT);}
+    static synchronized String read(File f)throws IOException{return com.yagay.common.CommonAtomicText.read(f,LIMIT);}
     private final ScanInventory inventory;
     private volatile Context context;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"YToutiao-scan");t.setDaemon(true);return t;});
