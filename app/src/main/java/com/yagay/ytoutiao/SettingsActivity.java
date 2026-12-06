@@ -24,8 +24,7 @@ public final class SettingsActivity extends Activity {
         catalog=new com.yagay.xhongguo.ui.CommonCatalogHost(this,theme,getSharedPreferences("common_catalog_ui",MODE_PRIVATE),
             new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools});
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();
-        label(root,"YToutiao · Y头条",25);
-        label(root,"0.12.0-common-ui · 今日头条 17.6.9 候选适配",14);
+        catalog.homeHeader("YToutiao · Y头条","0.12.0-common-ui · 今日头条 17.6.9 候选适配");
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
@@ -46,6 +45,9 @@ public final class SettingsActivity extends Activity {
         LinearLayout debug=catalog.group(2,"诊断状态");toggle(debug,"diagnostics","详细命中日志");toggle(debug,"auto_repair","异常后尝试自动修复（重启宿主生效）");button(debug,"查看功能诊断状态（Root）",this::showDiagnosticStatus);
         LinearLayout tools=catalog.group(3,"日志与报告");button(tools,"开始新的诊断测试",this::clearDiagnostics);button(tools,"导出配置诊断",this::export);button(tools,"导出完整诊断 ZIP",this::exportZip);
         button(tools,"重试保存设置",this::save);
+        catalog.bulkActions(ads,List.of("feed_ads","splash_ads","article_ads","video_ads"));
+        catalog.bulkActions(content,List.of("live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products"));
+        catalog.bulkActions(mine,List.of("mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet"));
         catalog.finishCatalog();catalog.setOnDraftChanged(this::save);
         label(root,"更改后自动保存 · 无需保存全部设置",14);
         label(root,"搜索网页规则只作用于官方搜索 URL；原生媒体与小窗保留权限、场景及音频焦点。所有新增功能均为待设备验证的候选。",14);
@@ -58,8 +60,14 @@ public final class SettingsActivity extends Activity {
         switches.put(key,catalog.toggle(parent,key,title,FeatureDescriptions.describe(key),prefs.getBoolean(key,false)));
     }
     private void input(LinearLayout parent,String key,String hint){
-        String fallback=key.equals("default_speed")?"1.0":"";
-        inputs.put(key,catalog.input(parent,key,hint,prefs.getString(key,fallback)));
+        String stored=prefs.getString(key,"");
+        String initial=key.equals("default_speed")&&stored.isBlank()?"1.0":stored;
+        inputs.put(key,catalog.input(parent,key,hint,initial,raw->{
+            if(key.equals("default_speed")&&!Float.isFinite(PlaybackPolicy.speed(raw)))throw new IllegalArgumentException("倍速必须为 0.5–3");
+            if(key.equals("search_selectors")&&Rules.lines(raw).size()!=WebEnhancements.rules(raw).size())throw new IllegalArgumentException("选择器不支持或超过30条");
+            return raw;
+        }));
+        if(!Objects.equals(stored,initial))catalog.markUnsaved(key);
     }
     private void save(){try{
         if(prefs==null||ToutiaoApp.service==null)throw new IllegalStateException("framework disconnected");

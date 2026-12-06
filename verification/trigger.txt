@@ -1,1 +1,1 @@
-0.12.0 Xhongguo-style settings and automatic saving
+0.12.0 — Xhongguo catalog header, bulk actions, editor validation

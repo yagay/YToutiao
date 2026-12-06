@@ -30,3 +30,5 @@ YCommon 0.1.28 shared four-route catalog, searchable feature descriptions, favor
 
 ## 0.12.0-common-ui
 Aligned with Xhongguo test settings structure: category navigation, secondary pages, common accordion headers and counts, subsection cards, searchable explanations with result navigation, common editor dialogs and async auto-save. Existing preference keys and host hooks unchanged.
+
+Uses YCommon 0.1.31: shared bulk cleanup, editor validation, header and corrected default value persistence. Bulk actions are limited to explicitly listed cleanup switches.

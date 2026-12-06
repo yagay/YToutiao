@@ -35,3 +35,5 @@ SettingsActivity uses CommonCatalogHost, SharedNavigation and common row/editors
 
 ## 0.12.0-common-ui
 Xhongguo-inspired settings catalog on YCommon 0.1.30. Five categories with dedicated groups and subsections, four matching navigation vectors, common search results and explanation dialogs, serialized changed-key saving. Host-specific validation and root tools preserved. UI requires device acceptance.
+
+0.1.31 follow-up: common bulk action components for ads/content/mine, validation before dialog commit, default-speed value written when previously blank, no change to host hooks.
