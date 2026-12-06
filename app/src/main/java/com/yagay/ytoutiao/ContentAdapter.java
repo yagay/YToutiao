@@ -82,7 +82,8 @@ final class ContentAdapter {
         String room=str(read(user,"getLiveInfo"),"getRoomID");
         if(!room.isEmpty()&&!room.equals("0")&&room.matches("[0-9]+"))live=true;
         String author=str(user,"getName");if(author.isEmpty())author=str(a,"getUserName");
-        Object uid=read(user,"getUserID");String authorId=uid instanceof Number n&&n.longValue()>0?Long.toString(n.longValue()):"";
+        Object uid=read(user,"getUserID");
+        String authorId=uid instanceof Number n&&n.longValue()>0?Long.toString(n.longValue()):uid instanceof String s&&s.matches("[1-9][0-9]{0,19}")?s:"";
         Object thread=read(k,"getThreadCustom");
         if(read(thread,"getProductList") instanceof List<?> products&&!products.isEmpty())types.add("products");
         return new Rules.Item(true,ad,live,video,wenda,title,author,Set.copyOf(types),authorId);

@@ -13,7 +13,9 @@ public final class SettingsActivity extends Activity {
     private final Map<String,Switch> switches=new LinkedHashMap<>();
     private final Map<String,EditText> inputs=new LinkedHashMap<>();
     private LinearLayout expanded;
-    @Override public void onCreate(Bundle b){super.onCreate(b);render();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null)includeRoot=b.getBoolean("include_root");render();}
+    @Override protected void onResume(){super.onResume();if(prefs==null&&ToutiaoApp.service!=null)render();}
+    @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
         switches.clear();inputs.clear();expanded=null;
@@ -22,7 +24,7 @@ public final class SettingsActivity extends Activity {
         var frame=com.yagay.xhongguo.ui.CommonSettingsPage.list(theme,16,24,true,false);root=frame.getContent();setContentView(frame.getScroll());
         root.setOnApplyWindowInsetsListener((v,insets)->{var bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(16),bars.top+dp(16),dp(16),bars.bottom+dp(24));return insets;});root.requestApplyInsets();
         label(root,"YToutiao · Y头条",25);
-        label(root,"0.8.0-integration · 今日头条 17.6.9 候选适配",14);
+        label(root,"0.9.0-verification · 今日头条 17.6.9 候选适配",14);
         try{prefs=ToutiaoApp.prefs();}catch(Exception e){prefs=null;}
         if(prefs==null){label(root,"尚未连接 LSPosed。请启用模块并勾选今日头条，随后重新连接。",16);button(root,"重新连接",this::render);return;}
         label(root,"已连接框架 · 修改后刷新列表；界面恢复需重启宿主",14);
@@ -46,7 +48,18 @@ public final class SettingsActivity extends Activity {
     }
     private void toggle(LinearLayout parent,String key,String title){Switch s=new Switch(this);s.setText(title);s.setTextColor(theme.getText());s.setChecked(prefs.getBoolean(key,false));s.setPadding(0,dp(8),0,dp(8));parent.addView(s);switches.put(key,s);}
     private void input(LinearLayout parent,String key,String hint){EditText e=new EditText(this);e.setHint(hint);e.setTextColor(theme.getText());e.setHintTextColor(theme.getSecondary());e.setText(prefs.getString(key,""));e.setMinLines(2);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);parent.addView(e);inputs.put(key,e);}
-    private void save(){try{SharedPreferences.Editor e=prefs.edit();switches.forEach((k,v)->e.putBoolean(k,v.isChecked()));inputs.forEach((k,v)->e.putString(k,v.getText().toString()));boolean ok=e.commit();Toast.makeText(this,ok?"已保存":"保存失败",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
+    private void save(){try{
+        if(prefs==null||ToutiaoApp.service==null)throw new IllegalStateException("framework disconnected");
+        if(switches.get("default_speed_enabled").isChecked()&&!Float.isFinite(PlaybackPolicy.speed(inputs.get("default_speed").getText().toString()))){
+            Toast.makeText(this,"默认倍速必须为 0.5–3",Toast.LENGTH_LONG).show();return;
+        }
+        if(switches.get("search_web_ads").isChecked()){
+            String raw=inputs.get("search_selectors").getText().toString();
+            if(Rules.lines(raw).size()!=WebEnhancements.rules(raw).size()){
+                Toast.makeText(this,"网页选择器含不支持的规则或超过 30 条，请检查",Toast.LENGTH_LONG).show();return;
+            }
+        }
+        SharedPreferences.Editor e=prefs.edit();switches.forEach((k,v)->e.putBoolean(k,v.isChecked()));inputs.forEach((k,v)->e.putString(k,v.getText().toString()));boolean ok=e.commit();Toast.makeText(this,ok?"已保存":"保存失败",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
     private void chooseNav(){
         new android.app.AlertDialog.Builder(this).setTitle("读取导航 ID")
             .setMessage("只读取最近 YToutiao 日志中的 NAV_ID。先启用详细日志并打开头条首页。需要 Root；不会自动保存设置。")
@@ -94,10 +107,10 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.8.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.9.0-verification\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs!=null&&prefs.getBoolean(k,false)).append('\n');
         return b.toString();
     }
-    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.8.0-integration\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
+    private void export(){StringBuilder b=new StringBuilder("YToutiao 0.9.0-verification\nAndroid API "+Build.VERSION.SDK_INT+"\n");try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}for(String k:Rules.FLAGS)b.append(k).append('=').append(prefs.getBoolean(k,false)).append('\n');b.append("Host runtime evidence: LSPosed log or adb logcat -s YToutiao. Includes matches, counts, native observations and repair phases. No keyword or author text exported.");Intent i=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,b.toString());startActivity(Intent.createChooser(i,"导出诊断"));}
 }

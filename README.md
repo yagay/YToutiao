@@ -19,3 +19,6 @@ Scoped search WebView CSS filter and selectable text, native article render root
 
 ## 0.8.0-integration
 Short-video response interception resolves the actual IFeedResponse implementation and scopes changes to the exact response instance. Native media callback semantic lookup uses the .dragprogress method marker and callback/helper class contract. Stable business method names may resolve changed obfuscated parameter types only when a unique anchored shape remains. Independent optional content models and exact card classification. No build or CI; runtime coverage is not proven.
+
+## 0.9.0-verification
+Seven-batch source regression pass: settings, feed filtering, navigation, reading, native playback, speed ownership, resolver/cache performance. [Verification matrix](docs/VERIFICATION-7.md). One-shot CI on verification trigger path; standard Debug workflow stays manual. Device verification remains required.

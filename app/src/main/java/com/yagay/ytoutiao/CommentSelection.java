@@ -14,6 +14,11 @@ final class CommentSelection {
     private record Baseline(boolean selectable,Boolean richFlag,Field field,Method setter){}
     CommentSelection(Predicate<String> enabled,BiConsumer<String,String> event){this.enabled=enabled;this.event=event;}
     private boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
+    void beforeBind(TextView view){
+        if(!main())return;
+        // Restore module-owned state before the host rebinds a recycled row.
+        release(view);
+    }
     void bind(TextView view){
         if(!main())return;
         if(!enabled.test("read_comment_select")){release(view);return;}

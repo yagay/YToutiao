@@ -15,6 +15,23 @@ final class Rules {
                 (wenda && i.wenda()) || contains(i.title(),keywords) || contains(i.author(),authors);
         }
     }
+    static final Set<String> CONTENT_TYPES=Set.of("video_ads","live","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products");
+    record Snapshot(Config config,Set<String> contentTypes,Set<String> authorIds,Set<String> keywords,Set<String> authors){
+        boolean active(){return config.enabled()&&(config.ads()||config.live()||config.video()||config.wenda()||!contentTypes.isEmpty()||!authorIds.isEmpty()||!keywords.isEmpty()||!authors.isEmpty());}
+        boolean matches(Item i){
+            if(!active()||!i.recognized())return false;
+            return (config.ads()&&i.ad())||(config.live()&&i.live())||(config.video()&&i.video())||(config.wenda()&&i.wenda())||
+              !Collections.disjoint(contentTypes,i.types())||(!i.authorId().isEmpty()&&authorIds.contains(i.authorId()))||
+              containsCompiled(i.title(),keywords)||containsCompiled(i.author(),authors);
+        }
+    }
+    static Set<String> folded(String text){
+        LinkedHashSet<String> result=new LinkedHashSet<>();for(String line:lines(text))result.add(line.toLowerCase(Locale.ROOT));return Set.copyOf(result);
+    }
+    static boolean containsCompiled(String text,Set<String> terms){
+        if(text==null||terms.isEmpty())return false;String v=text.toLowerCase(Locale.ROOT);
+        for(String term:terms)if(v.contains(term))return true;return false;
+    }
     static Set<String> lines(String text){Set<String> out=new LinkedHashSet<>();if(text!=null)for(String s:text.split("\\R"))if(!s.trim().isEmpty())out.add(s.trim());return out;}
     static boolean contains(String value,String lines) {
         if(value==null || lines==null) return false;
@@ -28,7 +45,12 @@ final class Rules {
     static <T> List<T> filtered(List<T> original,Predicate<T> drop,boolean allowEmpty) {
         if(original.isEmpty()) return original;
         ArrayList<T> kept=new ArrayList<>(original.size());
-        for(T element:original) if(!drop.test(element)) kept.add(element);
+        for(T element:original) {
+            // An unexpected model shape is not evidence that the item is unwanted.
+            boolean remove;
+            try{remove=drop.test(element);}catch(RuntimeException|LinkageError ex){remove=false;}
+            if(!remove)kept.add(element);
+        }
         if(kept.size()==original.size() || (kept.isEmpty() && !allowEmpty)) return original;
         return kept;
     }

@@ -16,7 +16,7 @@ final class WebEnhancements {
     private final WeakHashMap<WebView,State> states=new WeakHashMap<>();
     private static final String SEARCH_STYLE="ytoutiao-search-css-v1",ARTICLE_STYLE="ytoutiao-article-css-v1";
     private static final class State {
-        final boolean search; long last; int generation;
+        final boolean search; long last; int generation; String url;
         State(boolean search){this.search=search;}
     }
     WebEnhancements(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event){
@@ -56,7 +56,7 @@ final class WebEnhancements {
     void navigate(WebView view,boolean search){
         if(!main()){view.post(()->navigate(view,search));return;}
         if(!active(search)&&!states.containsKey(view))return;
-        State s=state(view,search);int token=++s.generation;s.last=0;
+        State s=state(view,search);int token=++s.generation;s.last=0;s.url=view.getUrl();
         // Bounded retries after navigation; draw callbacks handle the case of slow network.
         for(long delay:new long[]{200,800,1800}){
             view.postDelayed(()->{State live=states.get(view);if(live==s&&live.generation==token)apply(view,live);},delay);
@@ -65,8 +65,10 @@ final class WebEnhancements {
     void draw(WebView view,boolean search){
         if(!main()||(!active(search)&&!states.containsKey(view)))return;
         State s=state(view,search);long now=SystemClock.uptimeMillis();
+        String current=view.getUrl();
+        if(!Objects.equals(s.url,current)){s.url=current;s.generation++;s.last=0;}
         if(now-s.last<2500)return;
-        s.last=now;view.post(()->{if(states.get(view)==s)apply(view,s);});
+        s.last=now;int token=s.generation;view.post(()->{if(states.get(view)==s&&s.generation==token)apply(view,s);});
     }
     void detach(WebView view){
         // Cancel scheduled tasks; keep weak state for reattachment so disabling can remove the style.
@@ -94,8 +96,9 @@ final class WebEnhancements {
             String guard=s.search?"if(location.protocol!=='https:'||!['so.toutiao.com','tsearch.toutiaoapi.com'].includes(location.hostname)||!/^\\/search(?:\\/|$)/.test(location.pathname))return -1;":
                 "if(!document.querySelector('article.mc-article,article#mc-article'))return -1;";
             String js="(function(){try{"+guard+"const id="+qId+",css="+qCss+",selector="+qSelector+";let node=document.getElementById(id);if(!css){if(node)node.remove();return 0;}if(!node){node=document.createElement('style');node.id=id;(document.head||document.documentElement).appendChild(node);}if(node.textContent!==css)node.textContent=css;return selector?document.querySelectorAll(selector).length:0;}catch(e){return -2;}})()";
+            int generation=s.generation;String capturedUrl=url;
             w.evaluateJavascript(js,result->{
-                if(!active(s.search))return;
+                if(states.get(w)!=s||s.generation!=generation||!Objects.equals(capturedUrl,w.getUrl())||!active(s.search))return;
                 if(result!=null&&result.matches("[0-9]{1,7}")){
                     if(s.search&&enabled.test("search_web_ads")&&!"0".equals(result))event.accept("search-web:matched","nodes="+result);
                     else if(!s.search)event.accept("article-web:style","article root matched");
