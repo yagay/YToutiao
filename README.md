@@ -10,3 +10,6 @@ Search middle page banner/top-bar eligibility, feed ad autoplay, search autoplay
 
 ## 0.5.0-integration
 SharedHookDispatch for normal and semantic callbacks, persistent semantic mapping scoped by base/split APK DEX CRC/size and manifest identity, exact signature revalidation, channel order candidate and root-assisted navigation ID selection. No automatic CI; no compilation or device testing.
+
+## 0.6.0-integration
+KMP CellRef wrapper recognition using unique ItemCell field; native contains-elements flags, live room evidence, native related article and related video ad/live views, traditional VideoController default playback speed with existing user choice protection, native auto-next disable. See docs/STATUS.md for scope. No compilation or automated CI.

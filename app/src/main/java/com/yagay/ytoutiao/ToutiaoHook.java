@@ -96,10 +96,10 @@ public final class ToutiaoHook extends XposedModule {
         try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);}
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installPlayback();
+        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installRelated();installPlayback();installPlayerTools();
         Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());
         try{listener=(p0,k)->{
-            if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
+            if(k==null||k.equals("enabled")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
         };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
     }
@@ -319,6 +319,24 @@ public final class ToutiaoHook extends XposedModule {
         if(loggedIds.size()<512&&loggedIds.add(group+":"+id))Log.i(TAG,"NAV_ID "+group+" "+id);
     }
     private String tag(Object o){if(o instanceof String s)return s;return adapter==null?"":adapter.str(o,"getTabTag");}
+    private void installRelated(){
+        String p="com.ss.android.detail.feature.detail2.widget.";
+        mine("article_related",p+"RelatedNewsView","bindArticleInfo","int","java.lang.String","java.lang.String","java.lang.String","java.util.List","long","long");
+        mine("article_related",p+"RelatedNewsView","bindArticleInfo","java.util.List","long");
+        mine("article_related",p+"RelatedImageNewsView","bindArticleInfo","com.ss.android.article.base.feature.app.impression.TTImpressionManager","com.bytedance.article.common.impression.ImpressionGroup","java.lang.String","java.lang.String","java.lang.String","java.lang.String","com.bytedance.article.common.model.detail.RelatedModel","long","long","long","java.lang.String");
+        String related="com.ss.android.video.impl.detail.ad.RelatedADView";
+        mine("video_related_ads",related,"bindItem","com.api.data.NewVideoRef","com.ss.android.video.base.model.VideoArticle");
+        mine("video_related_ads",related,"bindAdInfo");
+        register("video-related:gate",new Spec(related,"prepareShow",boolean.class),null,(c,r)->{
+            if(!enabled("video_related_ads")||!Boolean.TRUE.equals(r))return r;
+            Object target=c.getThisObject();
+            if(target==null||Looper.myLooper()!=Looper.getMainLooper())return r;
+            Method hide=target.getClass().getDeclaredMethod("hide");hide.setAccessible(true);hide.invoke(target);
+            if(target instanceof View v)mineVisibility("video_related_ads",v);
+            event("video-related:blocked","native hide");return false;
+        });
+        mine("video_related_live","com.ss.android.video.impl.detail.live.RelatedLiveView","bindItem","com.api.data.NewVideoRef","com.ss.android.xigualive.api.data.XiguaLiveData");
+    }
     private void installReading(){
         for(String owner:List.of("com.bytedance.ugc.article.detail.container.ArticleDetailActivity","com.bytedance.ugc.article.detail.kmp.impl.activity.ArticleDetailKmpActivity"))
         register("reading:select:"+owner,new Spec(owner,"onWindowFocusChanged",void.class,"boolean"),null,(c,r)->{
@@ -333,6 +351,38 @@ public final class ToutiaoHook extends XposedModule {
                 if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount()&&queue.size()<500;i++)queue.add(g.getChildAt(i));
             }return r;
         });
+    }
+    private final Map<Object,String> appliedSpeed=Collections.synchronizedMap(new WeakHashMap<>());
+    private void installPlayerTools(){
+        String controller="com.ss.android.videoshop.controller.VideoController";
+        String manager="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
+        register("video:auto-next",new Spec(manager,"isAutoPlayNext",boolean.class),null,(c,r)->enabled("video_no_auto_next")?false:r);
+        register("video:prepare-speed",new Spec(controller,"onPrepared",void.class,"com.ss.ttvideoengine.TTVideoEngine"),null,(c,r)->{
+            if(!enabled("default_speed_enabled")||adapter==null)return r;
+            Object target=c.getThisObject();if(target==null||adapter.bool(target,"isReleased"))return r;
+            Object entity=adapter.read(target,"getPlayEntity");
+            Object currentEngine=adapter.read(target,"getVideoEngine");
+            if(entity==null||currentEngine==null||currentEngine!=c.getArg(0))return r;
+            Object adId=adapter.read(entity,"getAdId");if(!(adId instanceof Number)||((Number)adId).longValue()!=0||adapter.bool(entity,"isMusic"))return r;
+            String vid=adapter.str(entity,"getVideoId");if(vid.isEmpty()||vid.equals(appliedSpeed.get(target)))return r;
+            float speed;try{speed=Float.parseFloat(value("default_speed"));}catch(NumberFormatException e){return r;}
+            if(!Float.isFinite(speed)||speed<0.5f||speed>3f)return r;
+            Object old=adapter.read(target,"getPlaybackParams");
+            // Keep a pre-existing manual choice, and preserve original pitch/fallback values.
+            if(old!=null){Object s=adapter.read(old,"getSpeed");if(!(s instanceof Number n)||Math.abs(n.floatValue()-1f)>0.001f)return r;}
+            Class<?> type=Class.forName("com.ss.ttm.player.PlaybackParams",false,loader);
+            Object next=type.getConstructor().newInstance();
+            type.getMethod("allowDefaults").invoke(next);
+            if(old!=null){
+                Object pitch=adapter.read(old,"getPitch"),fallback=adapter.read(old,"getAudioFallbackMode");
+                if(pitch instanceof Number n&&Float.isFinite(n.floatValue())&&n.floatValue()>0)type.getMethod("setPitch",float.class).invoke(next,n.floatValue());
+                if(fallback instanceof Number n)type.getMethod("setAudioFallbackMode",int.class).invoke(next,n.intValue());
+            }
+            type.getMethod("setSpeed",float.class).invoke(next,speed);
+            target.getClass().getMethod("setPlaybackParams",type).invoke(target,next);
+            appliedSpeed.put(target,vid);event("video:speed-applied","speed="+speed);return r;
+        });
+        register("video:release",new Spec(controller,"release",void.class),null,(c,r)->{appliedSpeed.remove(c.getThisObject());return r;});
     }
     private void installPlayback(){
         // Only the user's local preference; retain official server availability, scene and audio-focus guards.
