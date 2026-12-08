@@ -1,8 +1,6 @@
 package com.yagay.ytoutiao;
 
 import android.content.pm.ApplicationInfo;
-import org.luckypray.dexkit.DexKitBridge;
-import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
 import com.yagay.hook.VerifiedResolution;
 import java.lang.reflect.*;
@@ -121,19 +119,12 @@ final class DynamicHookResolver {
     private static String signature(Method m){return m.getName()+":"+m.getReturnType().getName()+Arrays.toString(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new));}
     private Method semantic(Contract c,boolean force)throws ReflectiveOperationException{
         Policy policy=policy(c);CallAnchor anchor=callAnchor(c);if(policy.markers().isEmpty()&&anchor==null)throw new NoSuchMethodException(c.key());
-        List<Method> matches=new ArrayList<>();
+        List<Method> matches;
         try{
-            System.loadLibrary("dexkit");
-            MethodMatcher matcher=MethodMatcher.create().returnType(c.result().getName()).paramTypes(c.params());
+            MethodMatcher matcher=MethodMatcher.create().declaredClass(c.owner()).returnType(c.result().getName()).paramTypes(c.params());
             if(!policy.markers().isEmpty())matcher.usingStrings(policy.markers().toArray(String[]::new));
             if(anchor!=null){matcher.addInvoke(anchor.descriptor());if(anchor.field()!=null)matcher.addUsingField(fieldRole(anchor.field(),force));}
-            for(String path:paths())try(DexKitBridge bridge=DexKitBridge.create(path)){
-                var result=bridge.findMethod(FindMethod.create().matcher(matcher));
-                for(var data:result){
-                    Method m=data.getMethodInstance(loader);
-                    if(c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()))matches.add(m);
-                }
-            }
+            matches=DexQueries.find(info,loader,matcher,m->c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()));
         }catch(Exception|LinkageError e){throw new NoSuchMethodException("semantic discovery failed: "+e.getClass().getSimpleName());}
         return only(matches);
     }
