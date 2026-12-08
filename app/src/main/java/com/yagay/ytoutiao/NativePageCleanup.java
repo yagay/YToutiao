@@ -111,7 +111,7 @@ final class NativePageCleanup {
         return false;
     }
     private void fields(Object o,String key,Set<View> valid,String...names){
-        for(String n:names){Object v=field(o,n);if(v instanceof View view&&o instanceof View root&&descendant(view,root))apply(key,view,valid);}
+        for(String n:names){Object v=field(o,n);if(v instanceof View view&&o instanceof View root&&view!=root&&descendant(view,root))apply(key,view,valid);}
     }
     void mine(List<View> nodes){
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
