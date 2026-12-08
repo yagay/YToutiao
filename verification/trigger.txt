@@ -1,1 +1,1 @@
-0.18.0 — declarative settings schema and direct sections, guarded dialogs and export
+0.19.0 — APK-backed common and dynamic hook resolver, model and native view cleanup
