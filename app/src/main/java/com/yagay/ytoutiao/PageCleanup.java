@@ -60,6 +60,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     }
     private void scan(){
         Activity a=active.get();View root=decor.get();if(a==null||root==null||a.isFinishing()){restoreAll();return;}
+        if(!enabled.test("enabled")){restoreAll();return;}
         restoreDisabled();
         List<View> nodes=collect(root);boolean mine=MAIN.equals(a.getClass().getName());
         Set<String> markers=new HashSet<>();boolean nativeAnchor=false,title=false;int settingHits=0;
@@ -77,6 +78,10 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             String t=label(v);if(t.isEmpty()||t.length()>64)continue;
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
             if(key==null)continue;
+            // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
+            View already=ownedTarget(v,key,t);
+            if(already!=null&&enabled.test(key)){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
+            if(!mine&&isToolbar(v,root))continue;
             // Protect page titles and back/entry controls; only hide bounded clickable rows.
             View target=row(v,root);if(target==null)continue;
             if(PageCleanupRules.selection(key)&&(target.isSelected()||v.isSelected()||target.isActivated()||v.isActivated()))continue;
@@ -89,6 +94,16 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             target.setVisibility(View.GONE);event(key+":hidden","scoped exact-label row");
         }
         for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}
+    }
+    private View ownedTarget(View label,String key,String text){
+        View current=label;for(int depth=0;depth<5&&current!=null;depth++){
+            Owned o=owned.get(current);if(o!=null&&o.key().equals(key)&&o.label().get()==label&&o.text().equals(text))return current;
+            current=current.getParent() instanceof View p?p:null;
+        }return null;
+    }
+    private static boolean isToolbar(View v,View root){
+        int[] here=new int[2],top=new int[2];v.getLocationOnScreen(here);root.getLocationOnScreen(top);
+        return here[1]-top[1]<80*v.getResources().getDisplayMetrics().density;
     }
     private View row(View label,View root){
         View current=label;float density=label.getResources().getDisplayMetrics().density;
