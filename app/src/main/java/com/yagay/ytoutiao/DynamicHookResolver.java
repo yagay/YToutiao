@@ -1,0 +1,124 @@
+package com.yagay.ytoutiao;
+
+import android.content.pm.ApplicationInfo;
+import org.luckypray.dexkit.DexKitBridge;
+import org.luckypray.dexkit.query.FindMethod;
+import org.luckypray.dexkit.query.matchers.MethodMatcher;
+import com.yagay.hook.VerifiedResolution;
+import java.lang.reflect.*;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+
+/** Shared contract resolution for every ordinary host hook. Never choose an arbitrary Boolean getter. */
+final class DynamicHookResolver {
+    record Contract(String owner,String name,Class<?> result,String[] params){
+        String key(){return owner+"#"+name+":"+result.getName()+Arrays.toString(params);}
+        boolean exactShape(Method m){
+            return base(m)&&Arrays.equals(params,Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new));
+        }
+        boolean base(Method m){
+            return m!=null&&m.getDeclaringClass().getName().equals(owner)&&m.getReturnType()==result&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()&&m.getParameterCount()==params.length;
+        }
+        boolean namedShape(Method m){
+            if(!base(m)||!name.equals(m.getName()))return false;
+            boolean stable=Arrays.stream(params).anyMatch(p->!p.startsWith("X."));
+            Class<?>[] types=m.getParameterTypes();
+            for(int i=0;i<types.length;i++)if(!params[i].equals(types[i].getName())){
+                if(owner.startsWith("X.")||!stable||!params[i].startsWith("X.")||types[i].isPrimitive()||types[i].isArray()||!types[i].getName().startsWith("X."))return false;
+            }
+            return true;
+        }
+    }
+    record Policy(boolean uniqueShape,List<String> markers){}
+    private static final String FEED_A="com.bytedance.article.feed.data.TTFeedViewModel";
+    private static final String FEED_B="com.bytedance.news.feedbiz.data.CommonFeedViewModel";
+    private static final String COMMENTS="com.bytedance.components.comment.service.richtextview.CommentTextViewManager";
+    private static final String MINE="com.bytedance.minepage.page.profile.view.";
+    static Policy policy(Contract c){
+        String o=c.owner(),n=c.name();
+        if((o.equals(FEED_A)||o.equals(FEED_B))&&n.equals("onArticleListReceived"))return new Policy(false,List.of("newData","entity"));
+        if(o.endsWith(".TabProviderContainer")&&n.equals("updateTabs"))return new Policy(false,List.of("updateTabs oldIdList = ",", newIdList = "));
+        if(o.endsWith(".TTMASplashTopViewComponent")&&n.equals("tryShowSplashTopView"))return new Policy(false,List.of("tryShowSplashTopView start","tryShowSplashTopView real show"));
+        if(o.equals("com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$$Impl")&&n.equals("isBackgroundPlayByUser"))return new Policy(false,List.of("background_play_select"));
+        if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("onPrepared"))return new Policy(false,List.of("onPrepared hashCode:","VideoController"));
+        if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("release"))return new Policy(false,List.of("releaseEngineEnabled:","Release Vid:"));
+        if(o.equals("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl")&&n.equals("initTextViewSelectAbility"))return new Policy(false,List.of("config","textView","context"));
+        if(o.equals(COMMENTS)&&Set.of("setCommentItem","setReplyItem","setReplyToReplyItem","setUpdateItem").contains(n))return new Policy(true,List.of());
+        if(o.equals(MINE+"MinePageFunctionAdapter")&&n.equals("setData"))return new Policy(true,List.of());
+        if(o.equals(MINE+"MineFunctionBlockView")&&n.equals("setData"))return new Policy(true,List.of());
+        return new Policy(false,List.of());
+    }
+    private final ClassLoader loader;
+    private final ApplicationInfo info;
+    private final ResolutionCache disk;
+    private final BiConsumer<String,String> event;
+    private final Map<String,Method> memory=new ConcurrentHashMap<>();
+    DynamicHookResolver(ClassLoader loader,ApplicationInfo info,ResolutionCache disk,BiConsumer<String,String> event){
+        this.loader=loader;this.info=info;this.disk=disk;this.event=event;
+    }
+    boolean semanticAvailable(Contract c){return !policy(c).markers().isEmpty();}
+    private boolean cachedValid(Contract c,Method m){
+        if(c.namedShape(m))return true;
+        Policy p=policy(c);
+        return !Modifier.isStatic(m.getModifiers())&&(p.uniqueShape()&&c.exactShape(m)||!p.markers().isEmpty()&&c.exactShape(m));
+    }
+    private static Method only(List<Method> methods)throws NoSuchMethodException{
+        if(methods.size()!=1)throw new NoSuchMethodException("candidates="+methods.size());
+        return methods.get(0);
+    }
+    static Method reflect(Contract c,Class<?> owner)throws NoSuchMethodException{
+        List<Method> exact=new ArrayList<>(),named=new ArrayList<>(),shape=new ArrayList<>();
+        for(Method m:owner.getDeclaredMethods()){
+            if(c.exactShape(m)&&c.name().equals(m.getName()))exact.add(m);
+            else if(c.namedShape(m))named.add(m);
+            if(c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()))shape.add(m);
+        }
+        // Prefer a real exact match; a renamed overload cannot invalidate it.
+        if(!exact.isEmpty())return only(exact);
+        if(!named.isEmpty())return only(named);
+        if(policy(c).uniqueShape())return only(shape);
+        throw new NoSuchMethodException(c.key());
+    }
+    private Method restore(Contract c){
+        Method m=memory.get(c.key());if(m!=null)return m;
+        String raw=disk.get("dynamic:v1:"+c.key());if(raw==null)return null;
+        try{
+            Class<?> type=Class.forName(c.owner(),false,loader);
+            for(Method candidate:type.getDeclaredMethods())if(signature(candidate).equals(raw)&&cachedValid(c,candidate))return candidate;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+        return null;
+    }
+    private static String signature(Method m){return m.getName()+":"+m.getReturnType().getName()+Arrays.toString(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new));}
+    private Method semantic(Contract c)throws ReflectiveOperationException{
+        Policy policy=policy(c);if(policy.markers().isEmpty())throw new NoSuchMethodException(c.key());
+        List<Method> matches=new ArrayList<>();
+        try{
+            System.loadLibrary("dexkit");
+            List<String> paths=new ArrayList<>();paths.add(info.sourceDir);if(info.splitSourceDirs!=null)Collections.addAll(paths,info.splitSourceDirs);
+            for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
+                var result=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create().usingStrings(policy.markers().toArray(String[]::new))));
+                for(var data:result){
+                    Method m=data.getMethodInstance(loader);
+                    if(c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()))matches.add(m);
+                }
+            }
+        }catch(Exception|LinkageError e){throw new NoSuchMethodException("semantic discovery failed: "+e.getClass().getSimpleName());}
+        return only(matches);
+    }
+    Method resolve(Contract c,boolean force,boolean allowDex)throws ReflectiveOperationException{
+        String key="dynamic:v1:"+c.key();
+        var resolved=VerifiedResolution.resolve(force,()->restore(c),()->{memory.remove(c.key());disk.remove(key);},
+            m->{memory.put(c.key(),m);disk.put(key,signature(m));},
+            ()->{
+                try{
+                    Method m=reflect(c,Class.forName(c.owner(),false,loader));
+                    event.accept("resolver:match",m.getName().equals(c.name())?"named":"unique shape");return m;
+                }catch(ReflectiveOperationException e){
+                    if(!allowDex||!semanticAvailable(c))throw e;
+                    Method m=semantic(c);event.accept("resolver:match","verified DEX markers");return m;
+                }
+            },m->cachedValid(c,m));
+        event.accept("resolver:source",resolved.source().name());return resolved.value();
+    }
+}
