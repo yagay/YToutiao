@@ -29,7 +29,7 @@ final class ResolutionCache {
                 try(ZipFile zip=new ZipFile(f)){
                     List<? extends ZipEntry> entries=Collections.list(zip.entries());
                     entries.sort(Comparator.comparing(ZipEntry::getName));
-                    for(ZipEntry e:entries)if(e.getName().matches("classes[0-9]*\\.dex")||e.getName().equals("AndroidManifest.xml"))
+                    for(ZipEntry e:entries)if(e.getName().matches("classes[0-9]*\\.dex")||e.getName().equals("AndroidManifest.xml")||e.getName().equals("resources.arsc"))
                         d.update((e.getName()+":"+e.getSize()+":"+e.getCrc()+"\n").getBytes(StandardCharsets.UTF_8));
                 }
             }
