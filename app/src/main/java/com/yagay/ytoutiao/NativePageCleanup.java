@@ -198,7 +198,7 @@ final class NativePageCleanup {
             boolean originalVersion="17.6.9".equals(a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName);
             if(originalVersion)for(Row row:ROWS){
                 View v=scroll.findViewById(row.id());
-                if(named(v,row.entry())&&(row.key().equals(rowRole(v))||rowRole(v)==null)){
+                if(named(v,row.entry())&&row.key().equals(rowRole(v))){
                     identified.add(v);apply(row.key(),v,valid);
                 }
             }
