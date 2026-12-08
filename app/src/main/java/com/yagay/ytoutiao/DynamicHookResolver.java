@@ -31,6 +31,28 @@ final class DynamicHookResolver {
         }
     }
     record Policy(boolean uniqueShape,List<String> markers){}
+    record CallAnchor(String descriptor,DexRoleFields.Role field){}
+    private static final String MANAGER="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
+    private static final String CONFIG="Lcom/bytedance/video/shortvideo/config/";
+    private static final String SETTINGS="Lcom/bytedance/video/shortvideo/setting/ShortVideoSettings;";
+    private static CallAnchor config(String getter,String type,String literal,boolean write){
+        String cls=CONFIG+type+";";return new CallAnchor(SETTINGS+"->"+getter+"()"+cls,new DexRoleFields.Role(cls,literal,write));
+    }
+    private static final Map<String,CallAnchor> GATES=Map.ofEntries(
+        Map.entry("isFeedAdEnablePlayInCell",config("getVideoImmersePlayConfig","VideoImmersePlayConfig",", mVideoAdPlayInCellEnable=",false)),
+        Map.entry("isVideoSpeedPlayEnable",config("getVideoGestureCommonConfig","VideoGestureCommonConfig","VideoGestureCommonConfig(speedPlayEnable=",false)),
+        Map.entry("isImmerseVideoSpeedPlayEnable",config("getVideoGestureCommonConfig","VideoGestureCommonConfig",", immerseEnableSpeedPlay=",false)),
+        Map.entry("isProgressGesture4HalfScreenDisable",config("getVideoTechFeatureConfig","VideoTechFeatureConfig",", mProgressGesture4HalfScreenDisable=",false)),
+        Map.entry("isPauseVideoWhenBackgroundEnable",config("getVideoTechFeatureConfig","VideoTechFeatureConfig",", mPauseVideoWhenBackgroundEnable=",false)),
+        Map.entry("getAllPageWindowPlayerEnable",config("getWindowPlayerConfig","WindowPlayerConfig","xg_all_float_switch",true)),
+        Map.entry("isAutoPlayNext",new CallAnchor("Lcom/bytedance/video/shortvideo/setting/ShortVideoLocalSettings;->getAutoPlayNext()I",null)),
+        Map.entry("isBackgroundPlayEnabled",new CallAnchor("Lcom/bytedance/video/shortvideo/setting/ShortVideoLocalSettings;->isBackgroundPlayByUser()Z",null)));
+    static CallAnchor callAnchor(Contract c){
+        if(c.owner().equals(MANAGER)&&c.result()==boolean.class&&c.params().length==0)return GATES.get(c.name());
+        if(c.owner().equals("com.bytedance.meta.setting.MetaLayerSettingsManager")&&c.name().equals("getMakeMediaSessionConnectToSystem"))return new CallAnchor("Lcom/ss/android/metaplayer/settings/MetaNormalLayerSettings;->getMakeMediaSessionConnectToSystem()Z",null);
+        if(c.owner().equals(MINE+"MinePageFunctionAdapter")&&c.name().equals("setData"))return new CallAnchor("Landroidx/recyclerview/widget/RecyclerView$Adapter;->notifyDataSetChanged()V",null);
+        return null;
+    }
     private static final String FEED_A="com.bytedance.article.feed.data.TTFeedViewModel";
     private static final String FEED_B="com.bytedance.news.feedbiz.data.CommonFeedViewModel";
     private static final String COMMENTS="com.bytedance.components.comment.service.richtextview.CommentTextViewManager";
@@ -45,7 +67,7 @@ final class DynamicHookResolver {
         if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("release"))return new Policy(false,List.of("releaseEngineEnabled:","Release Vid:"));
         if(o.equals("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl")&&n.equals("initTextViewSelectAbility"))return new Policy(false,List.of("config","textView","context"));
         if(o.equals(COMMENTS)&&Set.of("setCommentItem","setReplyItem","setReplyToReplyItem","setUpdateItem").contains(n))return new Policy(true,List.of());
-        if(o.equals(MINE+"MinePageFunctionAdapter")&&n.equals("setData"))return new Policy(true,List.of());
+        if(o.equals(MINE+"MinePageFunctionAdapter")&&n.equals("setData"))return new Policy(false,List.of());
         if(o.equals(MINE+"MineFunctionBlockView")&&n.equals("setData"))return new Policy(true,List.of());
         return new Policy(false,List.of());
     }
@@ -54,14 +76,21 @@ final class DynamicHookResolver {
     private final ResolutionCache disk;
     private final BiConsumer<String,String> event;
     private final Map<String,Method> memory=new ConcurrentHashMap<>();
+    private Map<DexRoleFields.Role,String> discoveredFields;
+    private List<String> paths(){List<String> out=new ArrayList<>();out.add(info.sourceDir);if(info.splitSourceDirs!=null)Collections.addAll(out,info.splitSourceDirs);return out;}
+    private synchronized String fieldRole(DexRoleFields.Role role,boolean force)throws Exception{
+        if(force)discoveredFields=null;
+        if(discoveredFields==null){Set<DexRoleFields.Role> roles=new HashSet<>();for(CallAnchor a:GATES.values())if(a.field()!=null)roles.add(a.field());discoveredFields=DexRoleFields.scan(paths(),roles);}
+        String field=discoveredFields.get(role);if(field==null)throw new NoSuchFieldException(role.literal());return field;
+    }
     DynamicHookResolver(ClassLoader loader,ApplicationInfo info,ResolutionCache disk,BiConsumer<String,String> event){
         this.loader=loader;this.info=info;this.disk=disk;this.event=event;
     }
-    boolean semanticAvailable(Contract c){return !policy(c).markers().isEmpty();}
+    boolean semanticAvailable(Contract c){return !policy(c).markers().isEmpty()||callAnchor(c)!=null;}
     private boolean cachedValid(Contract c,Method m){
         if(c.namedShape(m))return true;
         Policy p=policy(c);
-        return !Modifier.isStatic(m.getModifiers())&&(p.uniqueShape()&&c.exactShape(m)||!p.markers().isEmpty()&&c.exactShape(m));
+        return !Modifier.isStatic(m.getModifiers())&&(p.uniqueShape()&&c.exactShape(m)||(!p.markers().isEmpty()||callAnchor(c)!=null)&&c.exactShape(m));
     }
     private static Method only(List<Method> methods)throws NoSuchMethodException{
         if(methods.size()!=1)throw new NoSuchMethodException("candidates="+methods.size());
@@ -82,7 +111,7 @@ final class DynamicHookResolver {
     }
     private Method restore(Contract c){
         Method m=memory.get(c.key());if(m!=null)return m;
-        String raw=disk.get("dynamic:v1:"+c.key());if(raw==null)return null;
+        String raw=disk.get("dynamic:v2:"+c.key());if(raw==null)return null;
         try{
             Class<?> type=Class.forName(c.owner(),false,loader);
             for(Method candidate:type.getDeclaredMethods())if(signature(candidate).equals(raw)&&cachedValid(c,candidate))return candidate;
@@ -90,14 +119,16 @@ final class DynamicHookResolver {
         return null;
     }
     private static String signature(Method m){return m.getName()+":"+m.getReturnType().getName()+Arrays.toString(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new));}
-    private Method semantic(Contract c)throws ReflectiveOperationException{
-        Policy policy=policy(c);if(policy.markers().isEmpty())throw new NoSuchMethodException(c.key());
+    private Method semantic(Contract c,boolean force)throws ReflectiveOperationException{
+        Policy policy=policy(c);CallAnchor anchor=callAnchor(c);if(policy.markers().isEmpty()&&anchor==null)throw new NoSuchMethodException(c.key());
         List<Method> matches=new ArrayList<>();
         try{
             System.loadLibrary("dexkit");
-            List<String> paths=new ArrayList<>();paths.add(info.sourceDir);if(info.splitSourceDirs!=null)Collections.addAll(paths,info.splitSourceDirs);
-            for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
-                var result=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create().usingStrings(policy.markers().toArray(String[]::new))));
+            MethodMatcher matcher=MethodMatcher.create().returnType(c.result().getName()).paramTypes(c.params());
+            if(!policy.markers().isEmpty())matcher.usingStrings(policy.markers().toArray(String[]::new));
+            if(anchor!=null){matcher.addInvoke(anchor.descriptor());if(anchor.field()!=null)matcher.addUsingField(fieldRole(anchor.field(),force));}
+            for(String path:paths())try(DexKitBridge bridge=DexKitBridge.create(path)){
+                var result=bridge.findMethod(FindMethod.create().matcher(matcher));
                 for(var data:result){
                     Method m=data.getMethodInstance(loader);
                     if(c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()))matches.add(m);
@@ -107,7 +138,7 @@ final class DynamicHookResolver {
         return only(matches);
     }
     Method resolve(Contract c,boolean force,boolean allowDex)throws ReflectiveOperationException{
-        String key="dynamic:v1:"+c.key();
+        String key="dynamic:v2:"+c.key();
         var resolved=VerifiedResolution.resolve(force,()->restore(c),()->{memory.remove(c.key());disk.remove(key);},
             m->{memory.put(c.key(),m);disk.put(key,signature(m));},
             ()->{
@@ -116,7 +147,7 @@ final class DynamicHookResolver {
                     event.accept("resolver:match",m.getName().equals(c.name())?"named":"unique shape");return m;
                 }catch(ReflectiveOperationException e){
                     if(!allowDex||!semanticAvailable(c))throw e;
-                    Method m=semantic(c);event.accept("resolver:match","verified DEX markers");return m;
+                    Method m=semantic(c,force);event.accept("resolver:match","verified DEX markers");return m;
                 }
             },m->cachedValid(c,m));
         event.accept("resolver:source",resolved.source().name());return resolved.value();
