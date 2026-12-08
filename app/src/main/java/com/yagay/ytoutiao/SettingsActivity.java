@@ -260,13 +260,14 @@ public final class SettingsActivity extends Activity {
     }
     private void input(LinearLayout parent,String key,String hint){
         String title=switch(key){
-            case "default_speed"->"默认倍速值";case "keywords"->"关键词规则";case "authors"->"作者昵称规则";case "author_ids"->"作者 UID 规则";case "search_selectors"->"网页选择器";default->hint;
+            case "default_speed"->"默认倍速值";case "keywords"->"关键词规则";case "authors"->"作者昵称规则";case "author_ids"->"作者 UID 规则";case "search_selectors"->"网页选择器";case "settings_custom_labels"->"自定义设置项名称";default->hint;
         };
         settingTitles.put(key,title);settingPages.put(key,pageNames.getOrDefault(parent,"功能设置"));
         String stored=initialText(key);
         String initial=key.equals("default_speed")&&stored.isBlank()?"1.0":stored;
         inputs.put(key,catalog.input(parent,key,hint,initial,raw->{
             if(key.equals("default_speed")&&!Float.isFinite(PlaybackPolicy.speed(raw)))throw new IllegalArgumentException("倍速必须为 0.5–3");
+            if(key.equals("settings_custom_labels")&&(Rules.lines(raw).size()>60||Rules.lines(raw).stream().anyMatch(v->v.length()>48)))throw new IllegalArgumentException("最多60项，每项不超过48字");
             if(key.equals("search_selectors")&&Rules.lines(raw).size()!=WebEnhancements.rules(raw).size())throw new IllegalArgumentException("选择器不支持或超过30条");
             return raw;
         },title));
