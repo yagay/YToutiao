@@ -419,11 +419,17 @@ public final class ToutiaoHook extends XposedModule {
             for(int i=0;i<2;i++){
                 if(!(args[i] instanceof List<?> original)||original.isEmpty())continue;
                 // Unknown model shapes are preserved. Empty results are protected until host layout is verified.
+                Map<String,Integer> removed=new LinkedHashMap<>();
                 List<?> next=Rules.filtered(original,item->{
                     String key=NativePageCleanup.itemRole(item);if(key==null)return false;
-                    scanInventory.observed(key);return enabled(key);
+                    scanInventory.observed(key);if(!enabled(key))return false;
+                    removed.merge(key,1,Integer::sum);return true;
                 },false);
-                if(next!=original){args[i]=next;changed=true;event("mine:adapter-filtered","count="+(original.size()-next.size()));}
+                if(next!=original){
+                    args[i]=next;changed=true;
+                    removed.forEach((key,count)->event(key+":hidden","native adapter count="+count));
+                    event("mine:adapter-filtered","count="+(original.size()-next.size()));
+                }
             }
             return changed?args:null;
         },null);
