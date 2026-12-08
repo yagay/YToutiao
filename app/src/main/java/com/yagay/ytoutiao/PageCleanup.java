@@ -14,6 +14,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private final Function<String,String> value;
     private final BiConsumer<String,String> event;
     private final Consumer<String> observed;
+    private final NativePageCleanup nativePage;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<View,Owned> owned=new WeakHashMap<>();
     private final Map<View,String> seen=new WeakHashMap<>();
@@ -24,7 +25,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private final ViewTreeObserver.OnGlobalLayoutListener layout=this::schedule;
     private record Owned(String key,int visibility,WeakReference<View> label,String text){}
     PageCleanup(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event,Consumer<String> observed){
-        this.enabled=enabled;this.value=value;this.event=event;this.observed=observed;
+        this.enabled=enabled;this.value=value;this.event=event;this.observed=observed;this.nativePage=new NativePageCleanup(enabled,event,observed);
     }
     void attach(Activity a){
         if(!installed){a.getApplication().registerActivityLifecycleCallbacks(this);installed=true;}
@@ -34,7 +35,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private void activate(Activity a){
         detach();if(a==null||a.isFinishing())return;
         String name=a.getClass().getName();
-        if(!name.equals(MAIN)&&!name.toLowerCase(Locale.ROOT).contains("setting"))return;
+        if(!name.equals(MAIN)&&!name.toLowerCase(Locale.ROOT).contains("setting")&&!NativePageCleanup.owner(a,NativePageCleanup.SETTINGS))return;
         View root=a.getWindow().getDecorView();active=new WeakReference<>(a);decor=new WeakReference<>(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(layout);schedule();
     }
@@ -62,22 +63,25 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         Activity a=active.get();View root=decor.get();if(a==null||root==null||a.isFinishing()){restoreAll();return;}
         if(!enabled.test("enabled")){restoreAll();return;}
         restoreDisabled();
+        if(nativePage.settings(a,root)){owned.forEach(PageCleanup::restore);owned.clear();return;}
         List<View> nodes=collect(root);boolean mine=MAIN.equals(a.getClass().getName());
-        Set<String> markers=new HashSet<>();boolean nativeAnchor=false,title=false;int settingHits=0;
+        Set<String> markers=new HashSet<>();boolean nativeAnchor=false,nativeSelf=false,title=false;int settingHits=0;
         for(View v:nodes){
             String t=label(v);
+            if(NativePageCleanup.selfProfile(v)||NativePageCleanup.selfBar(v))nativeSelf=true;
             if(PageCleanupRules.MINE_MARKERS.contains(t))markers.add(t);
             if(v.getClass().getName().equals("com.bytedance.minepage.page.profile.view.MinePageTopContainerView"))nativeAnchor=true;
             if(PageCleanupRules.SETTING_TITLES.contains(t))title=true;
             if(PageCleanupRules.settings(t,Set.of())!=null)settingHits++;
         }
-        if(mine?!(markers.size()>=4||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
+        if(mine?!(nativeSelf||markers.size()>=4||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
+        if(mine)nativePage.mine(nodes);else nativePage.restoreAll();
         Set<String> custom=new HashSet<>();for(String line:Rules.lines(value.apply("settings_custom_labels")))if(custom.size()<60&&line.length()<=48)custom.add(line);
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
             String t=label(v);if(t.isEmpty()||t.length()>64)continue;
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
-            if(key==null)continue;
+            if(key==null||(mine&&nativeSelf&&NativePageCleanup.MINE_KEYS.contains(key)))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
             View already=ownedTarget(v,key,t);
             if(already!=null&&enabled.test(key)){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
@@ -123,8 +127,8 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         }return null;
     }
     private static void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(o.visibility());}
-    private void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!enabled.test(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
-    private void restoreAll(){owned.forEach(PageCleanup::restore);owned.clear();}
+    private void restoreDisabled(){nativePage.restoreDisabled();for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!enabled.test(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
+    private void restoreAll(){nativePage.restoreAll();owned.forEach(PageCleanup::restore);owned.clear();}
     @Override public void onActivityResumed(Activity a){activate(a);}
     @Override public void onActivityPaused(Activity a){if(active.get()==a)detach();}
     @Override public void onActivityDestroyed(Activity a){if(active.get()==a)detach();}
