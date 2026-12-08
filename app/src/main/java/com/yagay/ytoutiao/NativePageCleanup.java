@@ -1,6 +1,10 @@
 package com.yagay.ytoutiao;
 import android.app.Activity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.concurrent.ConcurrentHashMap;
 import java.lang.reflect.Field;
 import java.util.*;
 import java.util.function.*;
@@ -14,71 +18,78 @@ final class NativePageCleanup {
     static final String ITEM="com.bytedance.minepage.model.mine.ItemBean";
     static final Set<String> MINE_KEYS=Set.of("mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_avatar","mine_nickname","mine_scan","mine_privacy_icon","mine_certification");
     static final Set<String> SETTING_KEYS=Set.of("settings_scan","settings_edit_profile","settings_account","settings_privacy","settings_display","settings_dark_mode","settings_smooth","settings_elder","settings_font","settings_gold","settings_teen","settings_default_page","settings_article_scroll","settings_reading_mode","settings_cache","settings_audio","settings_playback","settings_continuous_play","settings_notification","settings_notification_config","settings_website","settings_safe_browser","settings_sound","settings_back_refresh","settings_cover","settings_screenshot_share","settings_watermark","settings_quick_comment","settings_discussion","settings_emoji","settings_playlet_entry","settings_privacy_policy","settings_personal_info","settings_third_party","settings_update","settings_about","settings_feedback","settings_refresh_button","settings_refresh_list","settings_list_comment","settings_resident_notification","settings_favorite_repost","settings_app_recommend","settings_network_debug","settings_engineering","settings_logout","settings_upload_log");
-    record Row(String key,int id,String entry){}
+    record Row(String key,int id,String entry,String title){}
     static final List<Row> ROWS=List.of(
-        new Row("settings_scan",0x7f0e2f37,"o6c"),
-        new Row("settings_edit_profile",0x7f0e2edf,"gjj"),
-        new Row("settings_account",0x7f0e2eb1,"gic"),
-        new Row("settings_privacy",0x7f0e2f1e,"gl0"),
-        new Row("settings_display",0x7f0e3970,"i7g"),
-        new Row("settings_dark_mode",0x7f0e38fc,"i4i"),
-        new Row("settings_smooth",0x7f0e31c3,"h15"),
-        new Row("settings_elder",0x7f0e2e49,"gg_"),
-        new Row("settings_font",0x7f0e49b6,"kuw"),
-        new Row("settings_gold",0x7f0e49b8,"qb0"),
-        new Row("settings_teen",0x7f0e49e5,"o8i"),
-        new Row("settings_default_page",0x7f0e49e1,"kvh"),
-        new Row("settings_article_scroll",0x7f0e4fb6,"lt1"),
-        new Row("settings_reading_mode",0x7f0e436f,"jtb"),
-        new Row("settings_smooth",0x7f0e36db,"hsu"),
-        new Row("settings_cache",0x7f0e0616,"d0p"),
-        new Row("settings_audio",0x7f0e0d56,"bd9"),
-        new Row("settings_playback",0x7f0e38b1,"i2o"),
-        new Row("settings_continuous_play",0x7f0e0dee,"bfr"),
-        new Row("settings_notification",0x7f0e3a1c,"iab"),
-        new Row("settings_notification_config",0x7f0e3a15,"ia5"),
-        new Row("settings_website",0x7f0e5cd6,"nxq"),
-        new Row("settings_safe_browser",0x7f0e4730,"ke7"),
-        new Row("settings_sound",0x7f0e2361,"es4"),
-        new Row("settings_back_refresh",0x7f0e0e3b,"bh5"),
-        new Row("settings_cover",0x7f0e4c78,"l__"),
-        new Row("settings_screenshot_share",0x7f0e1267,"c3r"),
-        new Row("settings_watermark",0x7f0e5ca9,"nvk"),
-        new Row("settings_quick_comment",0x7f0e198d,"d8q"),
-        new Row("settings_discussion",0x7f0e1998,"pw_"),
-        new Row("settings_emoji",0x7f0e195a,"qdm"),
-        new Row("settings_playlet_entry",0x7f0e3656,"ome"),
-        new Row("settings_privacy_policy",0x7f0e40d7,"jcf"),
-        new Row("settings_personal_info",0x7f0e2ac2,"fx4"),
-        new Row("settings_third_party",0x7f0e40f8,"jda"),
-        new Row("settings_update",0x7f0e5855,"n6h"),
-        new Row("settings_about",0x7f0e0753,"adg"),
-        new Row("settings_feedback",0x7f0e46c6,"kbt"),
-        new Row("settings_refresh_button",0x7f0e449d,"k0h"),
-        new Row("settings_refresh_list",0x7f0e49dc,"kvd"),
-        new Row("settings_list_comment",0x7f0e49c6,"kv0"),
-        new Row("settings_resident_notification",0x7f0e2e0e,"gel"),
-        new Row("settings_favorite_repost",0x7f0e4a33,"kxa"),
-        new Row("settings_app_recommend",0x7f0e4432,"jxl"),
-        new Row("settings_network_debug",0x7f0e4e27,"liz"),
-        new Row("settings_engineering",0x7f0e420c,"jjy"),
-        new Row("settings_logout",0x7f0e32e7,"h7l"),
-        new Row("settings_upload_log",0x7f0e5874,"n7f"));
+        new Row("settings_scan",0x7f0e2f37,"o6c","扫一扫"),
+        new Row("settings_edit_profile",0x7f0e2edf,"gjj","编辑资料"),
+        new Row("settings_account",0x7f0e2eb1,"gic","账号与安全"),
+        new Row("settings_privacy",0x7f0e2f1e,"gl0","隐私设置"),
+        new Row("settings_display",0x7f0e3970,"i7g","夜间模式"),
+        new Row("settings_dark_mode",0x7f0e38fc,"i4i","深色模式"),
+        new Row("settings_smooth",0x7f0e31c3,"h15","流畅模式"),
+        new Row("settings_elder",0x7f0e2e49,"gg_","长辈模式"),
+        new Row("settings_font",0x7f0e49b6,"kuw","字体大小"),
+        new Row("settings_gold",0x7f0e49b8,"qb0","金币入口展示"),
+        new Row("settings_teen",0x7f0e49e5,"o8i","开启未成年人模式"),
+        new Row("settings_default_page",0x7f0e49e1,"kvh","默认页面"),
+        new Row("settings_article_scroll",0x7f0e4fb6,"lt1","图文详情滑动方式"),
+        new Row("settings_reading_mode",0x7f0e436f,"jtb","自动开启阅读模式"),
+        new Row("settings_smooth",0x7f0e36db,"hsu","流畅模式"),
+        new Row("settings_cache",0x7f0e0616,"d0p","清除缓存"),
+        new Row("settings_audio",0x7f0e0d56,"bd9","音频设置"),
+        new Row("settings_playback",0x7f0e38b1,"i2o","播放与网络设置"),
+        new Row("settings_continuous_play",0x7f0e0dee,"bfr","连续播放"),
+        new Row("settings_notification",0x7f0e3a1c,"iab","推送通知"),
+        new Row("settings_notification_config",0x7f0e3a15,"ia5","推送通知设置"),
+        new Row("settings_website",0x7f0e5cd6,"nxq","网站设置"),
+        new Row("settings_safe_browser",0x7f0e4730,"ke7","安全浏览设置"),
+        new Row("settings_sound",0x7f0e2361,"es4","提示音开关"),
+        new Row("settings_back_refresh",0x7f0e0e3b,"bh5","点击返回键获取新资讯"),
+        new Row("settings_cover",0x7f0e4c78,"l__","头条封面"),
+        new Row("settings_screenshot_share",0x7f0e1267,"c3r","截屏自动分享"),
+        new Row("settings_watermark",0x7f0e5ca9,"nvk","作品配图自动添加水印"),
+        new Row("settings_quick_comment",0x7f0e198d,"d8q","评论区显示一键发评"),
+        new Row("settings_discussion",0x7f0e1998,"pw_","评论区推荐相关讨论"),
+        new Row("settings_emoji",0x7f0e195a,"qdm","评论时自动匹配表情包"),
+        new Row("settings_playlet_entry",0x7f0e3656,"ome","个人主页「短剧」入口"),
+        new Row("settings_privacy_policy",0x7f0e40d7,"jcf","隐私政策及简明版"),
+        new Row("settings_personal_info",0x7f0e2ac2,"fx4","个人信息收集清单"),
+        new Row("settings_third_party",0x7f0e40f8,"jda","第三方信息共享清单"),
+        new Row("settings_update",0x7f0e5855,"n6h","检查版本"),
+        new Row("settings_about",0x7f0e0753,"adg","关于头条"),
+        new Row("settings_feedback",0x7f0e46c6,"kbt","用户反馈"),
+        new Row("settings_refresh_button",0x7f0e449d,"k0h","列表页显示刷新按钮"),
+        new Row("settings_refresh_list",0x7f0e49dc,"kvd","列表页刷新"),
+        new Row("settings_list_comment",0x7f0e49c6,"kv0","列表页评论"),
+        new Row("settings_resident_notification",0x7f0e2e0e,"gel","常驻通知栏"),
+        new Row("settings_favorite_repost",0x7f0e4a33,"kxa","收藏时转发"),
+        new Row("settings_app_recommend",0x7f0e4432,"jxl","精彩应用推荐"),
+        new Row("settings_network_debug",0x7f0e4e27,"liz","启动网络调试"),
+        new Row("settings_engineering",0x7f0e420c,"jjy","工程模式"),
+        new Row("settings_logout",0x7f0e32e7,"h7l","退出登录"),
+        new Row("settings_upload_log",0x7f0e5874,"n7f","上传log"));
     private final Predicate<String> enabled;
     private final BiConsumer<String,String> event;
     private final Consumer<String> observed;
     private final Map<View,Owned> owned=new WeakHashMap<>();
     private final Map<View,String> seen=new WeakHashMap<>();
+    private final Map<View,Integer> decorations=new WeakHashMap<>();
+    private static final Map<Class<?>,Map<String,Optional<Field>>> FIELDS=new ConcurrentHashMap<>();
     private record Owned(String key,int visibility){}
     NativePageCleanup(Predicate<String> enabled,BiConsumer<String,String> event,Consumer<String> observed){
         this.enabled=enabled;this.event=event;this.observed=observed;
     }
     static Object field(Object owner,String name){
         if(owner==null)return null;
-        for(Class<?> c=owner.getClass();c!=null;c=c.getSuperclass())try{
-            Field f=c.getDeclaredField(name);f.setAccessible(true);return f.get(owner);
-        }catch(NoSuchFieldException ignored){}catch(ReflectiveOperationException|RuntimeException|LinkageError e){return null;}
-        return null;
+        try{
+            Optional<Field> result=FIELDS.computeIfAbsent(owner.getClass(),k->new ConcurrentHashMap<>()).computeIfAbsent(name,k->{
+                for(Class<?> c=owner.getClass();c!=null;c=c.getSuperclass())try{
+                    Field f=c.getDeclaredField(k);f.setAccessible(true);return Optional.of(f);
+                }catch(NoSuchFieldException ignored){}
+                return Optional.empty();
+            });
+            return result.isPresent()?result.get().get(owner):null;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return null;}
     }
     static boolean owner(Object o,String name){if(o==null)return false;for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return true;return false;}
     static boolean selfProfile(View v){return owner(v,PROFILE)&&Boolean.TRUE.equals(field(v,"isSelfMode"))&&Boolean.TRUE.equals(field(v,"isTabModel"));}
@@ -95,7 +106,13 @@ final class NativePageCleanup {
             v.setVisibility(View.GONE);event(key+":hidden","APK-native view");
         }
     }
-    private void fields(Object o,String key,Set<View> valid,String...names){for(String n:names){Object v=field(o,n);if(v instanceof View view)apply(key,view,valid);}}
+    private static boolean descendant(View child,View parent){
+        for(View v=child;v!=null;v=v.getParent() instanceof View p?p:null)if(v==parent)return true;
+        return false;
+    }
+    private void fields(Object o,String key,Set<View> valid,String...names){
+        for(String n:names){Object v=field(o,n);if(v instanceof View view&&o instanceof View root&&descendant(view,root))apply(key,view,valid);}
+    }
     void mine(List<View> nodes){
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
@@ -109,6 +126,8 @@ final class NativePageCleanup {
                 fields(v,"mine_medals",valid,"starInfoContainer","authListContainer");
                 fields(v,"mine_certification",valid,"applyForAuthContainer");
                 fields(v,"mine_expand_profile",valid,"foldLayout");
+            }else if(owner(v,"com.bytedance.minepage.page.profile.view.MineHotBoardBlockView")){
+                Object title=field(v,"titleView");if(title instanceof TextView t&&"头条聊天室".equals(PageCleanupRules.normalize(t.getText())))apply("mine_chatroom",v,valid);
             }else if(selfBar(v)){
                 fields(v,"mine_publish",valid,"leftPublishContainer","leftExpandPublishContainer","publishBtn");
                 fields(v,"mine_add_friend",valid,"addFriendBtn");
@@ -121,21 +140,112 @@ final class NativePageCleanup {
         }
         finish(valid);
     }
-    boolean settings(Activity a,View root){
+    static String settingRole(CharSequence text){
+        String t=PageCleanupRules.normalize(text);String key=null;
+        for(Row row:ROWS)if(!row.title().isEmpty()&&row.title().equals(t)){
+            if(key!=null&&!key.equals(row.key()))return null;key=row.key();
+        }
+        return key;
+    }
+    private static List<View> tree(View root,int max){
+        List<View> out=new ArrayList<>();ArrayDeque<View> queue=new ArrayDeque<>();queue.add(root);
+        while(!queue.isEmpty()&&out.size()<max){
+            View v=queue.removeFirst();out.add(v);
+            if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount()&&queue.size()<max;i++)queue.addLast(g.getChildAt(i));
+        }
+        return out;
+    }
+    private static String rowRole(View root){
+        Set<String> roles=new HashSet<>();
+        for(View v:tree(root,160))if(v instanceof TextView t){String k=settingRole(t.getText());if(k!=null)roles.add(k);}
+        return roles.size()==1?roles.iterator().next():null;
+    }
+    private static boolean named(View v,String entry){
+        try{return v!=null&&v.getId()!=View.NO_ID&&entry.equals(v.getResources().getResourceEntryName(v.getId()));}catch(RuntimeException e){return false;}
+    }
+    private static boolean rowControl(View v){
+        if(v.isClickable()&&v.isEnabled())return true;
+        if(v instanceof ViewGroup)for(View child:tree(v,64))if(child!=v&&child.isClickable()&&child.isEnabled())return true;
+        return false;
+    }
+    private static View dynamicRow(View label,View scroll,String key){
+        View best=null;
+        for(View v=label;v!=null&&v!=scroll;v=v.getParent() instanceof View p?p:null){
+            if(!key.equals(rowRole(v)))break;
+            if(v instanceof ViewGroup g&&g.getChildCount()>1&&rowControl(v)){best=v;break;}
+            if(v==label&&v.isClickable())best=v;
+        }
+        return best;
+    }
+    private View resolveScroll(View root){
+        View exact=root.findViewById(0x7f0e46d3);
+        if(exact instanceof ScrollView&&named(exact,"kc4")&&named(root.findViewById(0x7f0e2f3a),"glm"))return exact;
+        // Cross-version discovery: one scroll container with several independent known settings roles.
+        View found=null;
+        for(View v:tree(root,1800))if(v instanceof ScrollView){
+            Set<String> roles=new HashSet<>();
+            for(View c:tree(v,1200))if(c instanceof TextView t){String k=settingRole(t.getText());if(k!=null)roles.add(k);}
+            if(roles.size()>=4){if(found!=null)return null;found=v;}
+        }
+        return found;
+    }
+    boolean settings(Activity a,View root,Set<String> custom){
         if(!owner(a,SETTINGS))return false;
         try{
-            String version=a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName;
-            if(!"17.6.9".equals(version))return false;
-            View page=root.findViewById(0x7f0e141f);
-            if(page==null||!"cyt".equals(page.getResources().getResourceEntryName(page.getId())))return false;
-            if(page.findViewById(0x7f0e46d3)==null||page.findViewById(0x7f0e2f3a)==null)return false;
+            View scroll=resolveScroll(root);if(scroll==null)return false;
             Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
-            for(Row row:ROWS){
-                View v=page.findViewById(row.id());
-                if(v!=null&&row.entry().equals(v.getResources().getResourceEntryName(v.getId())))apply(row.key(),v,valid);
+            Set<View> identified=Collections.newSetFromMap(new IdentityHashMap<>());
+            boolean originalVersion="17.6.9".equals(a.getPackageManager().getPackageInfo(a.getPackageName(),0).versionName);
+            if(originalVersion)for(Row row:ROWS){
+                View v=scroll.findViewById(row.id());
+                if(named(v,row.entry())&&(row.key().equals(rowRole(v))||rowRole(v)==null)){
+                    identified.add(v);apply(row.key(),v,valid);
+                }
             }
-            finish(valid);return true;
-        }catch(Exception|LinkageError e){event("page-cleanup:native-error",e.getClass().getSimpleName());return false;}
+            Map<String,List<View>> candidates=new LinkedHashMap<>();
+            for(View label:tree(scroll,1800))if(label instanceof TextView t){
+                String key=settingRole(t.getText());if(key==null)continue;
+                View v=dynamicRow(label,scroll,key);if(v!=null&&identified.stream().noneMatch(parent->descendant(v,parent)||descendant(parent,v))){
+                    List<View> list=candidates.computeIfAbsent(key,k->new ArrayList<>());if(!list.contains(v))list.add(v);
+                }
+            }
+            for(var e:candidates.entrySet())if(e.getValue().size()==1){
+                View v=e.getValue().get(0);identified.add(v);apply(e.getKey(),v,valid);
+            }
+            // Explicit user labels only, limited to verified scroll body and unique clickable rows.
+            Map<String,List<View>> extras=new LinkedHashMap<>();
+            for(View label:tree(scroll,1800))if(label instanceof TextView t){
+                String title=PageCleanupRules.normalize(t.getText());
+                String key=PageCleanupRules.settings(title,custom);
+                if(key==null||settingRole(title)!=null||title.length()>48)continue;
+                View v=label;
+                for(int i=0;i<4&&v!=null&&v!=scroll;i++,v=v.getParent() instanceof View p?p:null){
+                    if(rowRole(v)!=null)break;
+                    if(v.isClickable()&&v.isEnabled()){
+                        if(identified.stream().noneMatch(parent->descendant(label,parent))){
+                            List<View> list=extras.computeIfAbsent(title,k->new ArrayList<>());if(!list.contains(v))list.add(v);
+                        }break;
+                    }
+                }
+            }
+            for(var e:extras.entrySet())if(e.getValue().size()==1){String key=PageCleanupRules.settings(e.getKey(),custom);if(key!=null)apply(key,e.getValue().get(0),valid);}
+            finish(valid);cleanupGroups(scroll);return true;
+        }catch(Exception|LinkageError e){event("page-cleanup:native-error",e.getClass().getSimpleName());restoreAll();return false;}
+    }
+    private void cleanupGroups(View scroll){
+        Set<View> keep=Collections.newSetFromMap(new IdentityHashMap<>());
+        for(View v:tree(scroll,1800))if(v instanceof ViewGroup g&&(named(v,"nvl")||named(v,"jch")||named(v,"gkc"))){
+            boolean hiddenByUs=false,visibleContent=false;
+            for(int i=0;i<g.getChildCount();i++){
+                View c=g.getChildAt(i);if(owned.containsKey(c))hiddenByUs=true;
+                if(c.getVisibility()==View.VISIBLE&&c.getClass()!=View.class)visibleContent=true;
+            }
+            if(hiddenByUs&&!visibleContent){
+                if(v.getVisibility()==View.VISIBLE){decorations.putIfAbsent(v,View.VISIBLE);v.setVisibility(View.GONE);}
+                if(decorations.containsKey(v))keep.add(v);
+            }
+        }
+        for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();if(!keep.contains(e.getKey())){if(e.getKey()!=null&&e.getKey().getVisibility()==View.GONE)e.getKey().setVisibility(e.getValue());it.remove();}}
     }
     static String itemRole(Object model){
         if(model==null||!model.getClass().getName().equals(ITEM))return null;
@@ -144,8 +254,9 @@ final class NativePageCleanup {
         String k=PageCleanupRules.mine(PageCleanupRules.normalize(s));
         return k!=null&&Set.of("mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom").contains(k)?k:null;
     }
+    boolean ownsAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(owned.containsKey(p))return true;return false;}
     private void finish(Set<View> valid){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}
     private static void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(o.visibility());}
     void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!enabled.test(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
-    void restoreAll(){owned.forEach(NativePageCleanup::restore);owned.clear();seen.clear();}
+    void restoreAll(){owned.forEach(NativePageCleanup::restore);owned.clear();seen.clear();decorations.forEach((v,old)->{if(v.getVisibility()==View.GONE)v.setVisibility(old);});decorations.clear();}
 }
