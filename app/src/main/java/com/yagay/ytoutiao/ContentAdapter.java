@@ -1,13 +1,25 @@
 package com.yagay.ytoutiao;
 import java.lang.reflect.*;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 final class ContentAdapter {
     private final Class<?> cell, item, article, assemble;
     private final Class<?> kmpCell;
     private final Field kmpCellItem;
-    private final Map<Class<?>, Map<String,Optional<Method>>> methods=new ConcurrentHashMap<>();
+    private record Role(String owner,String field,String type){}
+    private static final String KMP="com.toutiao.kmp.content.";
+    private static final String ARTICLE="com.bytedance.android.ttdocker.article.Article";
+    private static final String CELL="com.bytedance.android.ttdocker.cellref.CellRef";
+    private static final Map<String,List<Role>> ROLES=Map.ofEntries(
+        Map.entry("getArticle",List.of(new Role(CELL,"article",ARTICLE))),
+        Map.entry("getItemCell",List.of(new Role(CELL,"itemCell",KMP+"ItemCell"),new Role(ARTICLE,"itemCell",KMP+"ItemCell"),new Role(KMP+"AssembleCell","itemCell",KMP+"ItemCell"))),
+        Map.entry("getArticleClassification",List.of(new Role(KMP+"ItemCell","articleClassification",KMP+"ArticleClassification"))),
+        Map.entry("getArticleBase",List.of(new Role(KMP+"ItemCell","articleBase",KMP+"ArticleBase"))),
+        Map.entry("getContainsElements",List.of(new Role(KMP+"ItemCell","containsElements",KMP+"ContainsElements"))),
+        Map.entry("getPSeriesInfo",List.of(new Role(KMP+"ItemCell","pSeriesInfo",KMP+"PSeriesInfo"))),
+        Map.entry("getThreadCustom",List.of(new Role(KMP+"ItemCell","threadCustom",KMP+"ThreadCustom"))),
+        Map.entry("getUserInfo",List.of(new Role(KMP+"ItemCell","userInfo",KMP+"UserInfo"))));
+    private static Class<?> owner(Object o,String name){for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return c;return null;}
     ContentAdapter(ClassLoader l) throws ClassNotFoundException {
         cell=optional(l,"com.bytedance.android.ttdocker.cellref.CellRef");
         item=optional(l,"com.toutiao.kmp.content.ItemCell");
@@ -39,14 +51,18 @@ final class ContentAdapter {
         Map.entry("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell","live")
     );
     Object read(Object o,String name) {
-        if(o==null) return null;
-        Optional<Method> m=methods.computeIfAbsent(o.getClass(),k->new ConcurrentHashMap<>()).computeIfAbsent(name,k->{
-            try { Method method=o.getClass().getMethod(k);method.setAccessible(true);return Optional.of(method); }
-            catch(NoSuchMethodException e){ return Optional.empty(); }
-        });
-        if(m.isEmpty()) return null;
-        try { return m.get().invoke(o); }
-        catch(ReflectiveOperationException e){ throw new IllegalStateException(name,e); }
+        if(o==null)return null;
+        Role role=null;Class<?> knownOwner=null;
+        for(Role r:ROLES.getOrDefault(name,List.of())){Class<?> found=owner(o,r.owner());if(found!=null){role=r;knownOwner=found;break;}}
+        Method m=ReflectiveMembers.getter(o.getClass(),name,role==null?"":role.type());
+        if(m!=null){
+            try{return m.invoke(o);}catch(ReflectiveOperationException e){throw new IllegalStateException(name,e);}
+        }
+        if(role==null)return null;
+        // APK proves these nested model types. Never guess arbitrary strings or Boolean properties.
+        Field f=ReflectiveMembers.field(knownOwner,role.field());
+        if(f==null||!f.getType().getName().equals(role.type()))f=ReflectiveMembers.uniqueField(knownOwner,role.type());
+        return ReflectiveMembers.readField(o,f);
     }
     boolean bool(Object o,String name){return Boolean.TRUE.equals(read(o,name));}
     String str(Object o,String name){Object v=read(o,name);return v instanceof String?(String)v:"";}
