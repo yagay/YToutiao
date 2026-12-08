@@ -306,8 +306,8 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installSearchAds(){
         String mgr="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
-        register("ads:feed-autoplay",new Spec(mgr,"isFeedAdEnablePlayInCell",boolean.class),null,(c,r)->enabled("ad_autoplay")?false:r);
-        register("search:autoplay",new Spec(mgr,"isSearchFeedAutoPlayEnable",boolean.class),null,(c,r)->enabled("search_autoplay")?false:r);
+        nativeGate("ads:feed-autoplay",mgr,"isFeedAdEnablePlayInCell","ad_autoplay",false);
+        nativeGate("search:autoplay",mgr,"isSearchFeedAutoPlayEnable","search_autoplay",false);
     }
     private void registerSemanticGate(String id,String marker,String flagKey){
         diagnostics.declared(id,"DexKit boolean one-parameter + "+marker);
@@ -632,7 +632,9 @@ public final class ToutiaoHook extends XposedModule {
         // This is an official technical pause option, not audio-focus or scene eligibility.
         register("background:native-pause-option",new Spec(manager,"isPauseVideoWhenBackgroundEnable",boolean.class),null,(c,r)->{
             if(!enabled("background_play")||!enabled("background_avoid_technical_pause")||!Boolean.TRUE.equals(r)||adapter==null)return r;
-            if(adapter.bool(c.getThisObject(),"isBackgroundPlayEnabled")){
+            Method effective=methodResolver.resolve(new Spec(manager,"isBackgroundPlayEnabled",boolean.class).contract(),false,false);
+            effective.setAccessible(true);
+            if(Boolean.TRUE.equals(effective.invoke(c.getThisObject()))){
                 event("background:technical-pause-disabled","native background already eligible");return false;
             }return r;
         });
@@ -671,7 +673,7 @@ public final class ToutiaoHook extends XposedModule {
     private void installPlayerTools(){
         String controller="com.ss.android.videoshop.controller.VideoController";
         String manager="com.bytedance.video.shortvideo.ShortVideoSettingsManager";
-        register("video:auto-next",new Spec(manager,"isAutoPlayNext",boolean.class),null,(c,r)->enabled("video_no_auto_next")?false:r);
+        nativeGate("video:auto-next",manager,"isAutoPlayNext","video_no_auto_next",false);
         register("video:prepare-speed",new Spec(controller,"onPrepared",void.class,"com.ss.ttvideoengine.TTVideoEngine"),null,(c,r)->{
             if(adapter==null)return r;
             Object target=c.getThisObject();if(target==null||adapter.bool(target,"isReleased"))return r;
@@ -703,11 +705,15 @@ public final class ToutiaoHook extends XposedModule {
                 if(fallback instanceof Number n)type.getMethod("setAudioFallbackMode",int.class).invoke(next,n.intValue());
             }
             type.getMethod("setSpeed",float.class).invoke(next,speed);
-            target.getClass().getMethod("setPlaybackParams",type).invoke(target,next);
+            setPlaybackParams(target,next);
             if(adapter.read(target,"getPlaybackParams")==next)appliedSpeed.put(target,new SpeedLease(vid,baseline,next,speed));
             event("video:speed-applied","speed="+speed);return r;
         });
         register("video:release",new Spec(controller,"release",void.class),null,(c,r)->{appliedSpeed.remove(c.getThisObject());return r;});
+    }
+    private void setPlaybackParams(Object target,Object params)throws Exception{
+        Method setter=methodResolver.resolve(new Spec("com.ss.android.videoshop.controller.VideoController","setPlaybackParams",void.class,"com.ss.ttm.player.PlaybackParams").contract(),false,false);
+        setter.setAccessible(true);setter.invoke(target,params);
     }
     private void restoreSpeed(Object target,SpeedLease lease)throws Exception{
         if(adapter==null||adapter.bool(target,"isReleased")||adapter.read(target,"getPlaybackParams")!=lease.applied())return;
@@ -717,7 +723,7 @@ public final class ToutiaoHook extends XposedModule {
             baseline=type.getConstructor().newInstance();type.getMethod("allowDefaults").invoke(baseline);
             type.getMethod("setSpeed",float.class).invoke(baseline,1f);
         }
-        target.getClass().getMethod("setPlaybackParams",type).invoke(target,baseline);event("video:speed-restored","owned playback params");
+        setPlaybackParams(target,baseline);event("video:speed-restored","owned playback params");
     }
     private void installPlayback(){
         // Only the user's local preference; retain official server availability, scene and audio-focus guards.
