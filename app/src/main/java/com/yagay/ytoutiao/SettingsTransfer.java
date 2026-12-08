@@ -17,6 +17,7 @@ final class SettingsTransfer {
     private static boolean validText(String key,String s){
         if(s.length()>16384)return false;
         if(key.equals("default_speed"))return Float.isFinite(PlaybackPolicy.speed(s));
+        if(key.equals("settings_custom_labels"))return Rules.lines(s).size()<=60&&Rules.lines(s).stream().allMatch(v->v.length()<=48);
         if(key.equals("search_selectors"))return Rules.lines(s).size()==WebEnhancements.rules(s).size();
         if(Set.of("tabs","channels","channel_order").contains(key)){
             Set<String> ids=Rules.lines(s);return ids.size()<=256&&ids.stream().allMatch(ScanInventory::validId);
