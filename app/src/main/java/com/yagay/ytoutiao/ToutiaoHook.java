@@ -346,6 +346,7 @@ public final class ToutiaoHook extends XposedModule {
         }catch(Exception|LinkageError e){diagnostics.missing(id,e);Log.w(TAG,"Semantic gate unmatched "+id,e);}
     }
     private void installMine(){
+        installMineFunctionAdapter();
         String p="com.bytedance.minepage.page.profile.view.",model="com.bytedance.minepage.model.mine.";
         mine("mine_mall",p+"MineMallContainerView","setData",model+"MineBean");
         mine("mine_mall",p+"MineMallContainerView","setEcomAreaData","java.lang.String");
@@ -390,6 +391,22 @@ public final class ToutiaoHook extends XposedModule {
                 });
             }
         }catch(Exception|LinkageError e){event("mine:typed-scan-error",e.getClass().getSimpleName());}
+    }
+    private void installMineFunctionAdapter(){
+        // 17.6.9 DEX setData(List,List) stores both lists in e/g and notifies the RecyclerView.
+        register("mine:adapter-data",new Spec("com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter","setData",void.class,"java.util.List","java.util.List"),c->{
+            Object[] args=c.getArgs().toArray();boolean changed=false;
+            for(int i=0;i<2;i++){
+                if(!(args[i] instanceof List<?> original)||original.isEmpty())continue;
+                // Unknown model shapes are preserved. Empty results are protected until host layout is verified.
+                List<?> next=Rules.filtered(original,item->{
+                    String key=NativePageCleanup.itemRole(item);if(key==null)return false;
+                    scanInventory.observed(key);return enabled(key);
+                },false);
+                if(next!=original){args[i]=next;changed=true;event("mine:adapter-filtered","count="+(original.size()-next.size()));}
+            }
+            return changed?args:null;
+        },null);
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{
