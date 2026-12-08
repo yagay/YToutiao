@@ -5,7 +5,7 @@ final class DiagnosticCatalog {
     static final List<String> FEED=List.of("feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
     static List<String> features(String route){
         if(route.startsWith("feed:")||route.startsWith("video:response:")||route.equals("video:feed-scope"))return FEED;
-        if(route.startsWith("mine_")||route.startsWith("article_related:")||route.startsWith("video_related_"))return List.of(route.split(":",2)[0]);
+        if(route.startsWith("settings_")||route.startsWith("mine_")||route.startsWith("article_related:")||route.startsWith("video_related_"))return List.of(route.split(":",2)[0]);
         if(route.startsWith("detail:"))return List.of("article_ads");
         if(route.startsWith("splash"))return List.of("splash_ads");
         if(route.startsWith("search-web:"))return List.of("search_web_ads","search_web_select");
