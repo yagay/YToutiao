@@ -5,7 +5,7 @@ public class SettingsSchemaTest {
     @Test public void allKeysHaveExactlyOneOwner(){
         SettingsSchema.validate();
         assertEquals(Rules.FLAGS.length+Rules.TEXT_KEYS.size(),SettingsSchema.ITEMS.size());
-        assertEquals(Rules.FLAGS.length+5,SettingsSchema.visibleKeys().size());
+        assertEquals(Rules.FLAGS.length+Rules.TEXT_KEYS.size()-3,SettingsSchema.visibleKeys().size());
         assertEquals(6,SettingsSchema.GROUPS.stream().filter(g->g.layout()==SettingsSchema.Layout.FOLD).count());
     }
     @Test public void normalPlaybackAndReadingNeverRequireAccordion(){
