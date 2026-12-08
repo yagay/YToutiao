@@ -15,7 +15,6 @@ import io.github.libxposed.api.XposedModuleInterface;
 import io.github.libxposed.api.XposedInterface;
 import com.yagay.hook.FailureFuse;
 import com.yagay.hook.HookRepairEngine;
-import com.yagay.hook.VerifiedResolution;
 import com.yagay.hook.SharedHookDispatch;
 import java.lang.reflect.*;
 import java.util.*;
@@ -48,7 +47,7 @@ public final class ToutiaoHook extends XposedModule {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final WebEnhancements webTools=new WebEnhancements(this::enabled,this::value,this::event,n->scanInventory.observed("search_web_ads",n));
     private final CommentSelection commentSelection=new CommentSelection(this::enabled,this::event);
-    private final Map<String,Method> resolutions=new ConcurrentHashMap<>();
+    private DynamicHookResolver methodResolver;
     private final Map<String,AtomicInteger> counts=new ConcurrentHashMap<>();
     private final Diagnostics diagnostics=new Diagnostics();
     private volatile DiagnosticStore diagnosticStore;
@@ -126,7 +125,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     @Override public synchronized void onPackageReady(XposedModuleInterface.PackageReadyParam p){
         if(!HOST.equals(p.getPackageName()) || !p.isFirstPackage() || started || !HOST.equals(Application.getProcessName()))return;
-        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);
+        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);methodResolver=new DynamicHookResolver(loader,appInfo,diskCache,this::event);
         try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
         diagnosticEpoch=prefs.getString("diagnostic_epoch","initial");detailedDiagnostics=flag("diagnostics");
         diagnosticStore=new DiagnosticStore(appInfo,()->{
@@ -182,54 +181,34 @@ public final class ToutiaoHook extends XposedModule {
         return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary)+scanInventory.diagnosticReport();
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
-        String key(){return owner+"#"+name+Arrays.toString(params);}
-        boolean hasObfuscatedParameters(){return Arrays.stream(params).anyMatch(p->p.startsWith("X."));}
-        boolean shapeAllowed(){
-            // Stable business class/method and at least one stable parameter must anchor the contract.
-            return !owner.startsWith("X.")&&hasObfuscatedParameters()&&Arrays.stream(params).anyMatch(p->!p.startsWith("X."));
-        }
-        boolean valid(Method m){
-            if(m==null||!m.getDeclaringClass().getName().equals(owner)||!m.getName().equals(name)||m.getReturnType()!=result
-                ||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||m.getParameterCount()!=params.length)return false;
-            Class<?>[] actual=m.getParameterTypes();
-            for(int i=0;i<params.length;i++){
-                if(actual[i].getName().equals(params[i]))continue;
-                if(!shapeAllowed()||!params[i].startsWith("X.")||actual[i].isPrimitive()||actual[i].isArray()||!actual[i].getName().startsWith("X."))return false;
-            }
-            return true;
-        }
-    }
-    private Method exactMethod(Spec s)throws ReflectiveOperationException{
-        Class<?> c=Class.forName(s.owner(),false,loader);Method found=null;
-        for(Method m:c.getDeclaredMethods())if(s.valid(m)){
-            if(found!=null)throw new NoSuchMethodException("ambiguous "+s.key());found=m;
-        }
-        if(found==null)throw new NoSuchMethodException(s.key());
-        return found;
-    }
-    private Method resolve(Spec spec,boolean force)throws ReflectiveOperationException{
-        var resolved=VerifiedResolution.resolve(force,()->{
-            Method m=resolutions.get(spec.key());if(m!=null)return m;
-            if(diskCache!=null&&diskCache.contains(spec.key()))try{return exactMethod(spec);}catch(ReflectiveOperationException|LinkageError ignored){}
-            return null;
-        },()->{resolutions.remove(spec.key());if(diskCache!=null)diskCache.remove(spec.key());},
-        m->{resolutions.put(spec.key(),m);if(diskCache!=null)diskCache.put(spec.key());},
-        ()->exactMethod(spec),spec::valid);
-        event("resolver:source",resolved.source().name());return resolved.value();
+        DynamicHookResolver.Contract contract(){return new DynamicHookResolver.Contract(owner,name,result,params);}
+        String key(){return contract().key();}
     }
     private interface Before{Object[] run(XposedInterface.Chain c)throws Throwable;}
     private interface After{Object run(XposedInterface.Chain c,Object original)throws Throwable;}
     private void register(String id,Spec s,Before before,After after){
-        if(!installed.add(s.key()))return;
+        if(!installed.add(id))return;
         diagnostics.declared(id,s.key());
         try{
-            engine.install(id,(failed,repairing)->{
-                Method m=resolve(s,repairing);
-                var handle=dispatch.subscribe(m,0,new Route(id,before,after,new FailureFuse(3),failed));
-                diagnostics.registered(id,m.toGenericString(),repairing);
-                Log.i(TAG,"Matched "+id+" "+m.toGenericString());return handle::unhook;
-            },flag("auto_repair"));
-        }catch(Exception|LinkageError e){installed.remove(s.key());diagnostics.missing(id,e);Log.w(TAG,"Unmatched "+id,e);}
+            // Fast reflection/cache on setup. Expensive DEX fallback stays on the resolver worker.
+            methodResolver.resolve(s.contract(),false,false);
+            attachRoute(id,s,before,after,false);
+        }catch(ReflectiveOperationException|LinkageError e){
+            if(methodResolver.semanticAvailable(s.contract())){
+                resolverWorker.execute(()->{
+                    try{attachRoute(id,s,before,after,true);}
+                    catch(RuntimeException|LinkageError failure){installed.remove(id);diagnostics.missing(id,failure);Log.w(TAG,"Unmatched "+id,failure);}
+                });
+            }else{installed.remove(id);diagnostics.missing(id,e);Log.w(TAG,"Unmatched "+id,e);}
+        }catch(RuntimeException e){installed.remove(id);diagnostics.missing(id,e);Log.w(TAG,"Unmatched "+id,e);}
+    }
+    private void attachRoute(String id,Spec s,Before before,After after,boolean allowDex){
+        engine.install(id,(failed,repairing)->{
+            Method m=methodResolver.resolve(s.contract(),repairing,allowDex||repairing);
+            var handle=dispatch.subscribe(m,0,new Route(id,before,after,new FailureFuse(3),failed));
+            diagnostics.registered(id,m.toGenericString(),repairing);
+            Log.i(TAG,"Matched "+id+" "+m.toGenericString());return handle::unhook;
+        },flag("auto_repair"));
     }
     private void installFeed(String owner){
         register("feed:"+owner,new Spec(owner,"onArticleListReceived",void.class,"java.util.List","boolean","com.bytedance.android.xfeed.query.ResponseEntity"),c->{
@@ -403,16 +382,7 @@ public final class ToutiaoHook extends XposedModule {
         register("mine:block-data",new Spec(block,"setData",void.class,"com.bytedance.minepage.model.mine.MineBean$ItemListBean","boolean"),c->{rememberFunctionOwner(c.getThisObject());return null;},(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
         register("mine:block-style",new Spec(block,"setIsSelfStyle",void.class,"boolean"),null,(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
         // 17.6.9 DEX setData(List,List) stores both lists in e/g and notifies the RecyclerView.
-        String owner="com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter";
-        String method="setData";
-        try{
-            Class<?> type=Class.forName(owner,false,loader);
-            List<Method> candidates=new ArrayList<>();
-            for(Method m:type.getDeclaredMethods())if(!Modifier.isStatic(m.getModifiers())&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()&&m.getReturnType()==void.class&&Arrays.equals(m.getParameterTypes(),new Class<?>[]{List.class,List.class}))candidates.add(m);
-            Method exact=null;for(Method m:candidates)if(m.getName().equals("setData"))exact=m;
-            if(exact==null){if(candidates.size()!=1){event("mine:adapter-unresolved","ambiguous signature");return;}method=candidates.get(0).getName();}
-        }catch(Exception|LinkageError e){event("mine:adapter-unresolved",e.getClass().getSimpleName());return;}
-        register("mine:adapter-data",new Spec(owner,method,void.class,"java.util.List","java.util.List"),c->{
+        register("mine:adapter-data",new Spec("com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter","setData",void.class,"java.util.List","java.util.List"),c->{
             var ref=functionOwners.get(c.getThisObject());View blockView=ref==null?null:ref.get();
             if(blockView==null||!Boolean.TRUE.equals(NativePageCleanup.field(blockView,"isSelfStyle"))||Looper.myLooper()!=Looper.getMainLooper())return null;
             Object[] args=c.getArgs().toArray();boolean changed=false;
@@ -466,6 +436,7 @@ public final class ToutiaoHook extends XposedModule {
         register("detail:traditional",new Spec(DETAIL,"bindDetailAd",void.class,ad,"int"),null,this::detail);
         register("detail:traditional2",new Spec(DETAIL,"bindDetailAd",void.class,ad,"boolean","X.Ltt"),null,this::detail);
         register("detail:kmp",new Spec(KMP_DETAIL,"innerBindAdInfo",void.class,ad,"X.LtS","X.LhT"),null,this::detail);
+        register("detail:article-wrapper",new Spec("com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout","innerBindAdInfo",void.class,ad,"X.LtS","com.ss.android.detail.feature.detail2.model.DetailParams"),null,this::detail);
         register("detail:visibility",new Spec(DETAIL,"controlVisibility",void.class,"int"),null,this::detail);
         register("search:word-ad",new Spec("com.android.bytedance.respaces.ad.search_word.SearchWordAdServiceImpl","cacheSearchWordInfo",void.class,"com.bytedance.android.ttdocker.cellref.CellRef"),null,(c,r)->{scanInventory.observed("search_ads");event("search:ad-observed","native cache");return r;});
         // Search/video ad factory return contracts not verified; observe, do not return null.
