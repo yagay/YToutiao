@@ -4,7 +4,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import java.util.concurrent.ConcurrentHashMap;
 import java.lang.reflect.Field;
 import java.util.*;
 import java.util.function.*;
@@ -74,23 +73,11 @@ final class NativePageCleanup {
     private final Map<View,Owned> owned=new WeakHashMap<>();
     private final Map<View,String> seen=new WeakHashMap<>();
     private final Map<View,Integer> decorations=new WeakHashMap<>();
-    private static final Map<Class<?>,Map<String,Optional<Field>>> FIELDS=new ConcurrentHashMap<>();
     private record Owned(String key,int visibility){}
     NativePageCleanup(Predicate<String> enabled,BiConsumer<String,String> event,Consumer<String> observed){
         this.enabled=enabled;this.event=event;this.observed=observed;
     }
-    static Object field(Object owner,String name){
-        if(owner==null)return null;
-        try{
-            Optional<Field> result=FIELDS.computeIfAbsent(owner.getClass(),k->new ConcurrentHashMap<>()).computeIfAbsent(name,k->{
-                for(Class<?> c=owner.getClass();c!=null;c=c.getSuperclass())try{
-                    Field f=c.getDeclaredField(k);f.setAccessible(true);return Optional.of(f);
-                }catch(NoSuchFieldException ignored){}
-                return Optional.empty();
-            });
-            return result.isPresent()?result.get().get(owner):null;
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return null;}
-    }
+    static Object field(Object owner,String name){return ReflectiveMembers.readField(owner,name);}
     static boolean owner(Object o,String name){if(o==null)return false;for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return true;return false;}
     static boolean selfProfile(View v){return owner(v,PROFILE)&&Boolean.TRUE.equals(field(v,"isSelfMode"))&&Boolean.TRUE.equals(field(v,"isTabModel"));}
     static boolean selfBar(View v){return (owner(v,BAR)||owner(v,INNER_BAR))&&Boolean.TRUE.equals(field(v,"isSelfStyle"))&&Boolean.TRUE.equals(field(v,"isTabMode"));}
