@@ -75,18 +75,18 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             if(PageCleanupRules.SETTING_TITLES.contains(t))title=true;
             if(PageCleanupRules.settings(t,Set.of())!=null)settingHits++;
         }
-        if(mine?!(nativeSelf||markers.size()>=4||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
+        if(mine?!(nativeSelf||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
         if(mine)nativePage.mine(nodes);else nativePage.restoreAll();
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
             String t=label(v);if(t.isEmpty()||t.length()>64)continue;
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
             if(key==null)continue;
-            if(mine&&nativeSelf&&!insideMine(v,root))continue;
+            if(mine&&!insideMine(v,root))continue;
             if(nativePage.ownsAncestor(v))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
             View already=ownedTarget(v,key,t);
-            if(already!=null&&enabled.test(key)){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
+            if(already!=null&&enabled.test(key)&&!(PageCleanupRules.selection(key)&&(already.isSelected()||v.isSelected()||already.isActivated()||v.isActivated()))){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
             if(!mine&&isToolbar(v,root))continue;
             // Protect page titles and back/entry controls; only hide bounded clickable rows.
             View target=row(v,root);if(target==null)continue;
