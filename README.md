@@ -46,3 +46,6 @@ Uses YCommon 0.2.0 neutral base: explicit settings capabilities, host-supplied l
 Common 0.2.9 dashboard and nested feature/module categories, appearance/entry/diagnostic search, default favorites, remembered position, guarded external preference refresh, structured runtime evidence and shared selection/order/backup dialogs. Explicit Root stop/restart. No host hook change. No unverified update feed or in-host panel entry added.
 
 0.17.0 refinement: optional remembered navigation, per-category restore, live evidence notes, and user-triggered release metadata check. No automatic update installation.
+
+## 0.19.0-dynamic
+Shared ordinary hook contract resolver, semantic DEX search, APK-derived dynamic configuration fields, cached typed reflection and reversible native container ownership. Existing 145 feature switches and 9 rule strings preserved. See [STATUS](docs/STATUS.md) for evidence and remaining device verification.
