@@ -18,7 +18,10 @@ final class ContentAdapter {
         Map.entry("getContainsElements",List.of(new Role(KMP+"ItemCell","containsElements",KMP+"ContainsElements"))),
         Map.entry("getPSeriesInfo",List.of(new Role(KMP+"ItemCell","pSeriesInfo",KMP+"PSeriesInfo"))),
         Map.entry("getThreadCustom",List.of(new Role(KMP+"ItemCell","threadCustom",KMP+"ThreadCustom"))),
-        Map.entry("getUserInfo",List.of(new Role(KMP+"ItemCell","userInfo",KMP+"UserInfo"))));
+        Map.entry("getUserInfo",List.of(new Role(KMP+"ItemCell","userInfo",KMP+"UserInfo"))),
+        Map.entry("getPlayEntity",List.of(new Role("com.ss.android.videoshop.controller.VideoController","","com.ss.android.videoshop.entity.PlayEntity"))),
+        Map.entry("getVideoEngine",List.of(new Role("com.ss.android.videoshop.controller.VideoController","","com.ss.ttvideoengine.TTVideoEngine"))),
+        Map.entry("getPlaybackParams",List.of(new Role("com.ss.android.videoshop.controller.VideoController","","com.ss.ttm.player.PlaybackParams"))));
     private static Class<?> owner(Object o,String name){for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return c;return null;}
     ContentAdapter(ClassLoader l) throws ClassNotFoundException {
         cell=optional(l,"com.bytedance.android.ttdocker.cellref.CellRef");
@@ -60,7 +63,7 @@ final class ContentAdapter {
         }
         if(role==null)return null;
         // APK proves these nested model types. Never guess arbitrary strings or Boolean properties.
-        Field f=ReflectiveMembers.field(knownOwner,role.field());
+        Field f=role.field().isEmpty()?null:ReflectiveMembers.field(knownOwner,role.field());
         if(f==null||!f.getType().getName().equals(role.type()))f=ReflectiveMembers.uniqueField(knownOwner,role.type());
         return ReflectiveMembers.readField(o,f);
     }
