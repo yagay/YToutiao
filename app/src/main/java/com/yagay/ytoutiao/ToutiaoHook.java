@@ -394,7 +394,16 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installMineFunctionAdapter(){
         // 17.6.9 DEX setData(List,List) stores both lists in e/g and notifies the RecyclerView.
-        register("mine:adapter-data",new Spec("com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter","setData",void.class,"java.util.List","java.util.List"),c->{
+        String owner="com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter";
+        String method="setData";
+        try{
+            Class<?> type=Class.forName(owner,false,loader);
+            List<Method> candidates=new ArrayList<>();
+            for(Method m:type.getDeclaredMethods())if(!Modifier.isStatic(m.getModifiers())&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()&&m.getReturnType()==void.class&&Arrays.equals(m.getParameterTypes(),new Class<?>[]{List.class,List.class}))candidates.add(m);
+            Method exact=null;for(Method m:candidates)if(m.getName().equals("setData"))exact=m;
+            if(exact==null){if(candidates.size()!=1){event("mine:adapter-unresolved","ambiguous signature");return;}method=candidates.get(0).getName();}
+        }catch(Exception|LinkageError e){event("mine:adapter-unresolved",e.getClass().getSimpleName());return;}
+        register("mine:adapter-data",new Spec(owner,method,void.class,"java.util.List","java.util.List"),c->{
             Object[] args=c.getArgs().toArray();boolean changed=false;
             for(int i=0;i<2;i++){
                 if(!(args[i] instanceof List<?> original)||original.isEmpty())continue;
