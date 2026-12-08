@@ -42,6 +42,7 @@ public final class ToutiaoHook extends XposedModule {
     private final Set<Method> attemptedResponseGetters=new HashSet<>();
     private volatile String currentTab="";
     private final ScanInventory scanInventory=new ScanInventory();
+    private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key));
     private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -149,6 +150,7 @@ public final class ToutiaoHook extends XposedModule {
             }
             if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
             if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
+            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(pageCleanup::refresh);
             if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
             if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
@@ -159,7 +161,7 @@ public final class ToutiaoHook extends XposedModule {
     private void installScanContext(){
         // Only capture the official main Activity context, without global Application hooks or hidden APIs.
         register("scan:context",new Spec(MAIN,"doOnResume",void.class),null,(c,r)->{
-            if(c.getThisObject() instanceof Activity a)attachScan(a);return r;
+            if(c.getThisObject() instanceof Activity a){attachScan(a);pageCleanup.attach(a);}return r;
         });
     }
     private void attachScan(Activity a){if(!scanningHostAttached){scanTransport.attach(a);scanningHostAttached=true;}}
