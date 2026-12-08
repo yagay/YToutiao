@@ -16,9 +16,8 @@ final class DexRoleFields {
             for(ZipEntry e:Collections.list(apk.entries())){
                 if(!e.getName().matches("classes[0-9]*\\.dex"))continue;
                 if(e.getSize()<112||e.getSize()>MAX_DEX)throw new IOException("unsupported DEX size");
-                byte[] bytes;
-                try(InputStream in=apk.getInputStream(e)){bytes=in.readNBytes(MAX_DEX+1);}
-                if(bytes.length!=e.getSize()||bytes.length>MAX_DEX)throw new IOException("DEX length");
+                byte[] bytes=new byte[(int)e.getSize()];
+                try(DataInputStream in=new DataInputStream(apk.getInputStream(e))){in.readFully(bytes);if(in.read()!=-1)throw new IOException("DEX length");}
                 try{new Dex(bytes).scan(roles,hits);}catch(RuntimeException failure){throw new IOException("invalid DEX",failure);}
             }
         }
