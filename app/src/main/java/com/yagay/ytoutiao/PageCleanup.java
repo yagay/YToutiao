@@ -63,7 +63,8 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         Activity a=active.get();View root=decor.get();if(a==null||root==null||a.isFinishing()){restoreAll();return;}
         if(!enabled.test("enabled")){restoreAll();return;}
         restoreDisabled();
-        if(nativePage.settings(a,root)){owned.forEach(PageCleanup::restore);owned.clear();return;}
+        Set<String> custom=new HashSet<>();for(String line:Rules.lines(value.apply("settings_custom_labels")))if(custom.size()<60&&line.length()<=48)custom.add(line);
+        if(nativePage.settings(a,root,custom)){owned.forEach(PageCleanup::restore);owned.clear();return;}
         List<View> nodes=collect(root);boolean mine=MAIN.equals(a.getClass().getName());
         Set<String> markers=new HashSet<>();boolean nativeAnchor=false,nativeSelf=false,title=false;int settingHits=0;
         for(View v:nodes){
@@ -76,12 +77,13 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         }
         if(mine?!(nativeSelf||markers.size()>=4||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
         if(mine)nativePage.mine(nodes);else nativePage.restoreAll();
-        Set<String> custom=new HashSet<>();for(String line:Rules.lines(value.apply("settings_custom_labels")))if(custom.size()<60&&line.length()<=48)custom.add(line);
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
             String t=label(v);if(t.isEmpty()||t.length()>64)continue;
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
-            if(key==null||(mine&&nativeSelf&&NativePageCleanup.MINE_KEYS.contains(key)))continue;
+            if(key==null)continue;
+            if(mine&&nativeSelf&&!insideMine(v,root))continue;
+            if(nativePage.ownsAncestor(v))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
             View already=ownedTarget(v,key,t);
             if(already!=null&&enabled.test(key)){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
@@ -98,6 +100,11 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             target.setVisibility(View.GONE);event(key+":hidden","scoped exact-label row");
         }
         for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}
+    }
+    private static boolean insideMine(View v,View root){
+        for(View p=v;p!=null&&p!=root;p=p.getParent() instanceof View parent?parent:null){
+            String name=p.getClass().getName();if(name.startsWith("com.bytedance.minepage.")||name.startsWith("com.ss.android.profile."))return true;
+        }return false;
     }
     private View ownedTarget(View label,String key,String text){
         View current=label;for(int depth=0;depth<5&&current!=null;depth++){
