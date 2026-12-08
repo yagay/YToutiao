@@ -392,7 +392,16 @@ public final class ToutiaoHook extends XposedModule {
             }
         }catch(Exception|LinkageError e){event("mine:typed-scan-error",e.getClass().getSimpleName());}
     }
+    private final Map<Object,java.lang.ref.WeakReference<View>> functionOwners=Collections.synchronizedMap(new WeakHashMap<>());
+    private void rememberFunctionOwner(Object object){
+        if(!(object instanceof View view))return;
+        Object adapter=NativePageCleanup.field(view,"adapter");
+        if(adapter!=null)functionOwners.put(adapter,new java.lang.ref.WeakReference<>(view));
+    }
     private void installMineFunctionAdapter(){
+        String block="com.bytedance.minepage.page.profile.view.MineFunctionBlockView";
+        register("mine:block-data",new Spec(block,"setData",void.class,"com.bytedance.minepage.model.mine.MineBean$ItemListBean","boolean"),c->{rememberFunctionOwner(c.getThisObject());return null;},(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
+        register("mine:block-style",new Spec(block,"setIsSelfStyle",void.class,"boolean"),null,(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
         // 17.6.9 DEX setData(List,List) stores both lists in e/g and notifies the RecyclerView.
         String owner="com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter";
         String method="setData";
@@ -404,6 +413,8 @@ public final class ToutiaoHook extends XposedModule {
             if(exact==null){if(candidates.size()!=1){event("mine:adapter-unresolved","ambiguous signature");return;}method=candidates.get(0).getName();}
         }catch(Exception|LinkageError e){event("mine:adapter-unresolved",e.getClass().getSimpleName());return;}
         register("mine:adapter-data",new Spec(owner,method,void.class,"java.util.List","java.util.List"),c->{
+            var ref=functionOwners.get(c.getThisObject());View blockView=ref==null?null:ref.get();
+            if(blockView==null||!Boolean.TRUE.equals(NativePageCleanup.field(blockView,"isSelfStyle"))||Looper.myLooper()!=Looper.getMainLooper())return null;
             Object[] args=c.getArgs().toArray();boolean changed=false;
             for(int i=0;i<2;i++){
                 if(!(args[i] instanceof List<?> original)||original.isEmpty())continue;
