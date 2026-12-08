@@ -54,9 +54,7 @@ public final class ToutiaoHook extends XposedModule {
     private volatile String diagnosticEpoch="initial";
     private volatile boolean detailedDiagnostics;
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<View,Integer> hiddenViews=Collections.synchronizedMap(new WeakHashMap<>());
-    private final Map<View,OwnedView> mineViews=Collections.synchronizedMap(new WeakHashMap<>());
-    private record OwnedView(String key,int visibility){}
+    private final NativeVisibility nativeVisibility=new NativeVisibility(this::enabled,key->scanInventory.observed(key),this::event);
     private final Map<TextView,String> selectable=Collections.synchronizedMap(new WeakHashMap<>());
     private final Set<String> installed=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
@@ -409,16 +407,7 @@ public final class ToutiaoHook extends XposedModule {
             if(c.getThisObject() instanceof View v)mineVisibility(key,v);return r;
         });
     }
-    private void mineVisibility(String key,View v){
-        if(Looper.myLooper()!=Looper.getMainLooper())return;
-        if(v.getVisibility()==View.VISIBLE)scanInventory.observed(key);
-        if(enabled(key)){
-            if(v.getVisibility()!=View.GONE){mineViews.put(v,new OwnedView(key,v.getVisibility()));v.setVisibility(View.GONE);event(key+":hidden","native container");}
-        }else{
-            OwnedView saved=mineViews.remove(v);
-            if(saved!=null&&v.getVisibility()==View.GONE)v.setVisibility(saved.visibility());
-        }
-    }
+    private void mineVisibility(String key,View v){nativeVisibility.bind(key,v);}
     private void installAds(){
         register("splash",new Spec(SPLASH,"tryShowSplashTopView",void.class,"boolean"),null,(c,r)->{
             Object target=c.getThisObject();
@@ -448,12 +437,11 @@ public final class ToutiaoHook extends XposedModule {
     private Object detail(XposedInterface.Chain c,Object result){
         if(Looper.myLooper()!=Looper.getMainLooper())return result;
         Object target=c.getThisObject();Object obj=target instanceof View?target:adapter==null?null:adapter.read(target,"getDetailAdLayoutView");
-        if(obj instanceof View v&&v.getVisibility()==View.VISIBLE){scanInventory.observed("article_ads");if(enabled("article_ads")){hiddenViews.put(v,v.getVisibility());v.setVisibility(View.GONE);event("detail:hidden","container");}}
+        if(obj instanceof View v)nativeVisibility.bind("article_ads",v);
         return result;
     }
     private void restoreOwnedViews(){
-        synchronized(mineViews){var it=mineViews.entrySet().iterator();while(it.hasNext()){var entry=it.next();if(!enabled(entry.getValue().key())){View v=entry.getKey();if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(entry.getValue().visibility());it.remove();}}}
-        if(!enabled("article_ads")){synchronized(hiddenViews){hiddenViews.forEach((v,old)->{if(v.getVisibility()==View.GONE)v.setVisibility(old);});hiddenViews.clear();}}
+        nativeVisibility.refresh();
         synchronized(selectable){
             var it=selectable.entrySet().iterator();while(it.hasNext()){
                 var entry=it.next();TextView v=entry.getKey();
