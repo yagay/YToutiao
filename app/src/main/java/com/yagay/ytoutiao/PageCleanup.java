@@ -51,7 +51,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         String text=v instanceof TextView t?PageCleanupRules.normalize(t.getText()):"";
         return text.isEmpty()?PageCleanupRules.normalize(v.getContentDescription()):text;
     }
-    private boolean traversable(View v){return v.getVisibility()==View.VISIBLE||owned.containsKey(v);}
+    private boolean traversable(View v){return v.getVisibility()==View.VISIBLE||owned.containsKey(v)||nativePage.ownsAncestor(v);}
     private List<View> collect(View root){
         ArrayList<View> out=new ArrayList<>();ArrayDeque<View> todo=new ArrayDeque<>();todo.add(root);
         while(!todo.isEmpty()&&out.size()<1800){
