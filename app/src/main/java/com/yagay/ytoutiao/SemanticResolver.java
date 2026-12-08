@@ -1,7 +1,5 @@
 package com.yagay.ytoutiao;
 import android.content.pm.ApplicationInfo;
-import org.luckypray.dexkit.DexKitBridge;
-import org.luckypray.dexkit.query.FindMethod;
 import org.luckypray.dexkit.query.matchers.MethodMatcher;
 import java.lang.reflect.*;
 import java.util.*;
@@ -32,18 +30,8 @@ final class SemanticResolver {
             }catch(ReflectiveOperationException|LinkageError ignored){}
         }
         if(cache!=null)cache.remove(key);
-        System.loadLibrary("dexkit");
-        ArrayList<String> paths=new ArrayList<>();paths.add(info.sourceDir);
-        if(info.splitSourceDirs!=null)Collections.addAll(paths,info.splitSourceDirs);
         LinkedHashSet<Class<?>> owners=new LinkedHashSet<>();
-        for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
-            var result=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
-                .name("onSeekTo").returnType("void").paramTypes("long").usingStrings(".dragprogress")));
-            for(var data:result){
-                Method m=data.getMethodInstance(loader);
-                if(mediaShape(m.getDeclaringClass(),loader))owners.add(m.getDeclaringClass());
-            }
-        }
+        for(Method m:DexQueries.find(info,loader,MethodMatcher.create().name("onSeekTo").returnType("void").paramTypes("long").usingStrings(".dragprogress"),m->mediaShape(m.getDeclaringClass(),loader)))owners.add(m.getDeclaringClass());
         if(owners.size()!=1)throw new NoSuchMethodException("media callback candidates="+owners.size());
         Class<?> owner=owners.iterator().next();if(cache!=null)cache.put(key,owner.getName());return owner;
     }
@@ -61,15 +49,7 @@ final class SemanticResolver {
             }catch(ReflectiveOperationException|LinkageError ignored){}
         }
         if(cache!=null)cache.remove(key);
-        System.loadLibrary("dexkit");
-        ArrayList<String> paths=new ArrayList<>();paths.add(info.sourceDir);
-        if(info.splitSourceDirs!=null)Collections.addAll(paths,info.splitSourceDirs);
-        List<Method> matches=new ArrayList<>();
-        for(String path:paths)try(DexKitBridge bridge=DexKitBridge.create(path)){
-            var result=bridge.findMethod(FindMethod.create().matcher(MethodMatcher.create()
-                .returnType("boolean").usingStrings(marker,"isComponentEnable: mSearchAdConfig is null")));
-            for(var data:result){Method m=data.getMethodInstance(loader);if(valid(m))matches.add(m);}
-        }
+        List<Method> matches=DexQueries.find(info,loader,MethodMatcher.create().returnType("boolean").usingStrings(marker,"isComponentEnable: mSearchAdConfig is null"),SemanticResolver::valid);
         if(matches.size()!=1)throw new NoSuchMethodException(marker+" candidates="+matches.size());
         Method m=matches.get(0);
         if(cache!=null)cache.put(key,m.getDeclaringClass().getName()+"#"+m.getName()+"#"+m.getParameterTypes()[0].getName());
