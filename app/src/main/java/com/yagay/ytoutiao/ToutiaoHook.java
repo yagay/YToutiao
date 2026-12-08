@@ -365,7 +365,7 @@ public final class ToutiaoHook extends XposedModule {
                 List<Method> matches=candidates.getOrDefault(entry.getKey(),List.of());String key=entry.getValue();
                 if(matches.size()!=1){event("mine:typed-scan","candidates="+matches.size());continue;}
                 Method m=matches.get(0);
-                register(key+":"+m.getName(),new Spec(top,m.getName(),void.class,entry.getKey()),null,(c,r)->{
+                register(key+":"+m.getName()+":"+entry.getKey(),new Spec(top,m.getName(),void.class,entry.getKey()),null,(c,r)->{
                     if(c.getArg(0) instanceof View v)mineVisibility(key,v);return r;
                 });
             }
@@ -625,11 +625,8 @@ public final class ToutiaoHook extends XposedModule {
             Object target=c.getThisObject();
             if(target!=null){
                 Class<?> base=Class.forName("com.bytedance.components.comment.slices.baseslices.BaseContentSlice",false,loader);
-                Field field=null;
-                for(Field candidate:base.getDeclaredFields())if(!Modifier.isStatic(candidate.getModifiers())&&candidate.getType()==TextView.class){
-                    if(field!=null){field=null;break;}field=candidate;
-                }
-                if(field!=null){field.setAccessible(true);if(field.get(target) instanceof TextView t)commentSelection.release(t);}
+                Field field=ReflectiveMembers.uniqueField(base,TextView.class.getName());
+                if(ReflectiveMembers.readField(target,field) instanceof TextView t)commentSelection.release(t);
             }
             return null;
         },null);
