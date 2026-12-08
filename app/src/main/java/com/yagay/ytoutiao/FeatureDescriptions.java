@@ -54,6 +54,6 @@ final class FeatureDescriptions {
         case "article_related" -> "隐藏原生文章相关推荐容器。";
         case "diagnostics" -> "记录额外命中证据及模块回调耗时。";
         case "auto_repair" -> "允许失败熔断后尝试重新注册，修复后仍需验证效果。";
-        default -> "宿主适配功能，实际效果需验证。";
+        default -> PageCleanupRules.MINE_KEYS.contains(key)||PageCleanupRules.SETTINGS_KEYS.contains(key)?"仅在已识别的官方页面匹配完整标签和可点击行；隐藏可恢复，实际覆盖及布局需真机验证。":"宿主适配功能，实际效果需验证。";
     };}
 }
