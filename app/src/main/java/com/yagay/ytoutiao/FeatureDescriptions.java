@@ -5,7 +5,7 @@ final class FeatureDescriptions {
         case "feed_concern_banner" -> "按关注频道原生推广卡片类型过滤。";
         case "feed_hotboard" -> "过滤已确认的热榜入口、卡片及横幅，保留其他普通新闻。";
         case "feed_topic_group" -> "过滤原生热门话题组合卡片。";
-        case "feed_microgame" -> "过滤已识别的微游戏模型；其他包装路径需要运行确认。";
+        case "feed_microgame" -> "过滤已识别的微游戏模型，同时清理视频原生游戏推广卡片；未知模型保持原状。";
         case "feed_video_banner" -> "按活动横幅原生模型过滤，不匹配活动名称。";
         case "feed_ai_subscribe" -> "过滤原生 AI 订阅标签卡片。";
         case "feed_pic_guide" -> "过滤原生图文视频引导卡片。";

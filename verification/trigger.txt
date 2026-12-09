@@ -1,1 +1,1 @@
-0.22.6 — scoped popup queue, guess-search region, native profile promotion cleanup
+0.22.6 — reversible dedicated lists and dynamically resolved full recommendation sections

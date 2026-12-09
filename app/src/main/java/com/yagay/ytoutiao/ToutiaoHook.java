@@ -60,6 +60,7 @@ public final class ToutiaoHook extends XposedModule {
     private volatile String diagnosticEpoch="initial";
     private volatile boolean detailedDiagnostics;
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
+    private final ExtraListCleanup extraLists=new ExtraListCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->this.methodResolver);
     private final NativeVisibility nativeVisibility=new NativeVisibility(this::enabled,key->scanInventory.observed(key),this::event);
     private final Set<String> installed=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
@@ -610,7 +611,7 @@ public final class ToutiaoHook extends XposedModule {
         return result;
     }
     private void restoreOwnedViews(){
-        nativeVisibility.refresh();
+        nativeVisibility.refresh();extraLists.refresh();
 
     }
     private void installNavigation(){
@@ -706,15 +707,13 @@ public final class ToutiaoHook extends XposedModule {
     private void extraView(String key,String owner,String method,String field,String...params){
         register(key+":view:"+owner+"#"+method+Arrays.toString(params),new Spec(owner,method,void.class,params),
             c->{nativeVisibility.beforeBind(extraRoot(c.getThisObject(),field));return null;},
-            (c,r)->{View v=extraRoot(c.getThisObject(),field);if(v!=null)nativeVisibility.bind(key,v);return r;});
+            (c,r)->{View v=extraRoot(c.getThisObject(),field);if(v!=null)nativeVisibility.bindDynamic(key,v);return r;});
     }
     private void extraList(String key,String owner,String method){
         register(key+":list:"+owner+"#"+method,new Spec(owner,method,void.class,"java.util.List"),c->{
-            if(!(c.getArg(0) instanceof List<?> list)||list.isEmpty())return null;
-            scanInventory.observed(key);if(!enabled(key))return null;
-            Object[] args=c.getArgs().toArray();args[0]=new ArrayList<>();
-            event(key+":hidden","native dedicated list emptied");return args;
-        },null);
+            List<?> next=extraLists.prepare(key,owner,method,c.getThisObject(),c.getArg(0));
+            if(next==null)return null;Object[] args=c.getArgs().toArray();args[0]=next;return args;
+        },(c,r)->{extraLists.after(key,c.getThisObject());return r;});
     }
     private String popupKey(Object request){
         if(request==null)return null;
@@ -757,8 +756,49 @@ public final class ToutiaoHook extends XposedModule {
             }
         }catch(Exception|LinkageError e){event("extra:popup-manager-error",e.getClass().getSimpleName());}
     }
+    private void installExtraRegionWrappers(){
+        extraRegion("video_related","com.ixigua.longvideo.feature.detail.block.longrelated.LongRelatedAdapter","setData",boolean.class,
+            new String[]{"com.ixigua.longvideo.entity.Album","com.ixigua.longvideo.entity.Episode","com.ixigua.longvideo.entity.Block"},true);
+        extraRegion("search_guide","com.android.bytedance.search.multicontainer.ui.tab.guidesearch.GuideSearchAdapter","replaceData",void.class,
+            new String[]{"com.android.bytedance.search.multicontainer.model.GuideSearchModel"},false);
+    }
+    private static Field regionRoot(Class<?> owner,boolean parent){
+        Class<?> type=parent?owner.getSuperclass():owner;
+        // Long-video root is the base block's sole View; search guide owns a dedicated RecyclerView.
+        return type==null?null:ReflectiveMembers.uniqueField(type,parent?"android.view.View":"androidx.recyclerview.widget.RecyclerView");
+    }
+    private static boolean extraRegionShape(Method m,Class<?> result,String[] params,String adapter,boolean parent){
+        if(m==null||m.getReturnType()!=result||Modifier.isStatic(m.getModifiers())||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||
+           !Arrays.equals(Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new),params))return false;
+        return ReflectiveMembers.uniqueField(m.getDeclaringClass(),adapter)!=null&&regionRoot(m.getDeclaringClass(),parent)!=null;
+    }
+    private void extraRegion(String key,String adapter,String setter,Class<?> result,String[] params,boolean parent){
+        String id=key+":native-region",cacheKey="extra-region:v1:"+key;
+        diagnostics.declared(id,"dedicated adapter invoke and typed region fields");
+        try{
+            Method selected=null;String cached=diskCache==null?null:diskCache.get(cacheKey);
+            if(cached!=null)try{
+                String[] parts=cached.split("#",2);if(parts.length==2){
+                    Class<?> owner=Class.forName(parts[0],false,loader);
+                    for(Method m:owner.getDeclaredMethods())if(m.getName().equals(parts[1])&&extraRegionShape(m,result,params,adapter,parent)){selected=m;break;}
+                }
+            }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+            if(selected==null){
+                String target="L"+adapter.replace('.','/')+";->"+setter+"(Ljava/util/List;)V";
+                var matcher=org.luckypray.dexkit.query.matchers.MethodMatcher.create().returnType(result.getName()).paramTypes(params).addInvoke(target);
+                List<Method> methods=DexQueries.find(appInfo,loader,matcher,m->extraRegionShape(m,result,params,adapter,parent));
+                if(methods.size()!=1)throw new NoSuchMethodException("native region candidates="+methods.size());
+                selected=methods.get(0);if(diskCache!=null)diskCache.put(cacheKey,selected.getDeclaringClass().getName()+"#"+selected.getName());
+            }
+            Field root=regionRoot(selected.getDeclaringClass(),parent);
+            register(id,new Spec(selected.getDeclaringClass().getName(),selected.getName(),result,params),
+                c->{Object v=ReflectiveMembers.readField(c.getThisObject(),root);if(v instanceof View view)nativeVisibility.beforeBind(view);return null;},
+                (c,r)->{Object v=ReflectiveMembers.readField(c.getThisObject(),root);if(v instanceof View view)nativeVisibility.bindDynamic(key,view);return r;});
+        }catch(Exception|LinkageError e){diagnostics.missing(id,e);event(key+":native-region-error",e.getClass().getSimpleName());}
+    }
     private void installExtraCleanup(){
         installPopupQueue();
+        resolverWorker.execute(this::installExtraRegionWrappers);
         suppress("home_promotion","com.ss.android.article.news.activity.components.dependimpl.TTMAPromotionComponent","tryShowPromotionView",void.class,"java.lang.String");
         suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToEnqueuePopup",boolean.class,"boolean");
         suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToShowPopup",boolean.class,"com.android.bytedance.respaces.holiday.model.HolidayResourceConfig");
