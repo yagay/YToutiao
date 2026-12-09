@@ -8,11 +8,11 @@ final class SettingsSchema {
     record Group(String id,String page,String title,Layout layout){}
     record Item(String group,String key,Kind kind,String title){}
     static final List<Page> PAGES=List.of(
-        new Page("ads","","广告清理","信息流、开屏、文章、短视频与搜索广告","shield-off","内容与清理"),
-        new Page("content","","内容过滤","内容类型、推荐卡片、关键词与作者","filter","内容与清理"),
-        new Page("interface","","界面清理","首页、导航、评论、搜索、播放及我的页面","eye-off","内容与清理"),
         new Page("playback","","播放与阅读增强","播放行为、倍速、手势与文字选择","play","播放体验"),
         new Page("audio","","后台与音频","后台播放、系统媒体与小窗","headphones","播放体验"),
+        new Page("interface","","界面清理","首页、导航、评论、搜索、播放及我的页面","eye-off","内容与清理"),
+        new Page("ads","","广告清理","信息流、开屏、文章、短视频与搜索广告","shield-off","内容与清理"),
+        new Page("content","","内容过滤","内容类型、推荐卡片、关键词与作者","filter","内容与清理"),
         new Page("reading","playback","阅读增强","文章、评论与网页文字选择","book","播放与阅读"),
         new Page("module","","模块设置","外观、入口及诊断设置","settings","模块与工具"),
         new Page("navigation","interface","导航与频道","自动扫描、隐藏及排序","panel-bottom",""),
