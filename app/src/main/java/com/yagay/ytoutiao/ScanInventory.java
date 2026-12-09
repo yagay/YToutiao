@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Host-only bounded inventory. Never stores article text, author identity, URL or payload. */
 final class ScanInventory {
-    static final int NAV_LIMIT=256, MODEL_LIMIT=128, FEATURE_LIMIT=64;
+    static final int NAV_LIMIT=256, MODEL_LIMIT=128, FEATURE_LIMIT=Rules.FLAGS.length;
     record Entry(String id,String title,boolean protectedEntry,boolean historical){}
     record Model(String type,Set<String> roles,long count){}
     private final com.yagay.hook.CommonMenuInventory tabs=new com.yagay.hook.CommonMenuInventory(NAV_LIMIT),channels=new com.yagay.hook.CommonMenuInventory(NAV_LIMIT);

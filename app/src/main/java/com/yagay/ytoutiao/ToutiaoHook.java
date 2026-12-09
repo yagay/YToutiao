@@ -133,7 +133,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.4-dynamic-region · "+stage;
+        String message="0.22.5-dynamic-cleanup · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -439,6 +439,9 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installMine(){
         installMineFunctionAdapter();
+        register("mine_games:fragment-bind",new Spec(MineShortcutCleanup.FRAGMENT,"setGameData",void.class,MineShortcutCleanup.MINE_BEAN),
+            null,(c,r)->{markMineFragment(c.getThisObject());return r;});
+        installDynamicMarketingBind();
         String p=MineShortcutCleanup.PREFIX,model="com.bytedance.minepage.model.mine.";
         // These native bind methods exist in the supplied APK. All card visibility is owned
         // by the confirmed Mine fragment scan, not by unrelated profile or reused card instances.
@@ -478,7 +481,10 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void markMineFragment(Object fragment){
         mineShortcuts.markFragment(fragment);
-        if(MineShortcutCleanup.confirmedMineFragment(fragment))pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
+        if(MineShortcutCleanup.confirmedMineFragment(fragment)){
+            pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
+            MineDynamicRegions.capture(fragment,pageCleanup::dynamicMineRoot);
+        }
     }
     private final MineCarouselCleanup mineCarousel=new MineCarouselCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private final MineChatroomCleanup mineChatroom=new MineChatroomCleanup(this::enabled,key->scanInventory.observed(key),this::event);
@@ -509,6 +515,26 @@ public final class ToutiaoHook extends XposedModule {
         register("mine_coin:native-gate",new Spec(MineShortcutCleanup.COIN,"shouldHideCoinRow",boolean.class,"java.lang.String","java.lang.String"),null,(c,r)->mineShortcuts.coinGate(c.getThisObject(),r));
         register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
             c->{mineShortcuts.rememberCoin(c.getThisObject(),c.getArg(0),c.getArg(1));return null;},(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
+    }
+    private void installDynamicMarketingBind(){
+        final String id="mine_tasks:marketing-bind";
+        try{
+            Class<?> fragment=Class.forName(MineShortcutCleanup.FRAGMENT,false,loader);
+            Field field=ReflectiveMembers.field(fragment,"marketingZoneBlock");
+            if(field==null||ReflectiveMembers.uniqueField(field.getType(),MineDynamicRegions.TASK_PRESENTER)==null)
+                throw new NoSuchFieldException("marketing task presenter");
+            Method selected=null;
+            for(Method m:field.getType().getDeclaredMethods()){
+                Class<?>[] p=m.getParameterTypes();
+                if(Modifier.isStatic(m.getModifiers())||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||
+                   m.getReturnType()!=void.class||p.length!=3||!p[0].getName().equals(MineShortcutCleanup.MINE_BEAN)||p[1]!=boolean.class||p[2]!=boolean.class)continue;
+                if(selected!=null)throw new NoSuchMethodException("ambiguous marketing bind");
+                selected=m;
+            }
+            if(selected==null)throw new NoSuchMethodException("marketing bind(MineBean,boolean,boolean)");
+            register(id,new Spec(selected.getDeclaringClass().getName(),selected.getName(),void.class,MineShortcutCleanup.MINE_BEAN,"boolean","boolean"),
+                null,(c,r)->{pageCleanup.refresh();return r;});
+        }catch(Exception|LinkageError e){diagnostics.declared(id,"MineTabFragment.marketingZoneBlock -> task presenter and unique binding");diagnostics.missing(id,e);}
     }
     private void installCarouselWrapper(){
         final String id="mine:carousel-wrapper";

@@ -102,6 +102,15 @@ final class NativePageCleanup {
     static boolean owner(Object o,String name){if(o==null)return false;for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return true;return false;}
     static boolean selfProfile(View v){return owner(v,PROFILE)&&Boolean.TRUE.equals(field(v,"isSelfMode"))&&Boolean.TRUE.equals(field(v,"isTabModel"));}
     static boolean selfBar(View v){return (owner(v,BAR)||owner(v,INNER_BAR))&&Boolean.TRUE.equals(field(v,"isSelfStyle"))&&Boolean.TRUE.equals(field(v,"isTabMode"));}
+    private final Map<View,String> dynamicRoots=new WeakHashMap<>();
+    void registerDynamicRoot(String key,View v){
+        if(v!=null&&Set.of("mine_games","mine_tasks").contains(key))dynamicRoots.put(v,key);
+    }
+    void forgetDynamicRoots(View root){
+        for(View v:new ArrayList<>(dynamicRoots.keySet()))if(v==null||descendant(v,root)){
+            if(v!=null){Owned old=owned.remove(v);if(old!=null)restore(v,old);}dynamicRoots.remove(v);
+        }
+    }
     private boolean active(String key){return "mine_carousel".equals(key)?MineChatroomRules.hideCarousel(enabled.test("mine_chatroom"),enabled.test("mine_carousel")):enabled.test(key);}
     private void apply(String key,View v,Set<View> valid){
         if(v==null)return;
@@ -125,6 +134,7 @@ final class NativePageCleanup {
     void mine(List<View> nodes){
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
+            String dynamic=dynamicRoots.get(v);if(dynamic!=null){apply(dynamic,v,valid);continue;}
             String card=cardRole(v);
             if(card!=null){
                 if("mine_carousel".equals(card))observed.accept("mine_chatroom");
@@ -275,8 +285,8 @@ final class NativePageCleanup {
     }
     static String itemRole(Object model){
         if(model==null||!owner(model,ITEM))return null;
-        Object text=field(model,"itemText"),id=field(model,"key");
-        return MineShortcutRules.role(text instanceof String s?s:null,id instanceof String k?k:null);
+        Object text=field(model,"itemText"),id=field(model,"key"),banners=field(model,"bannerList");
+        return MineShortcutRules.role(text instanceof String s?s:null,id instanceof String k?k:null,banners instanceof List<?> list&&!list.isEmpty());
     }
     boolean ownsAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(owned.containsKey(p))return true;return false;}
     private void finish(Set<View> valid){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}

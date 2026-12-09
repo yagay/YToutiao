@@ -81,7 +81,7 @@ final class SettingsSchema {
         new Item("channels","channel_sort",Kind.TOGGLE,"自定义频道顺序（实验）"),
         new Item("mine","mine_mall",Kind.TOGGLE,"商城及电商直播卡"),
         new Item("mine","mine_coin",Kind.TOGGLE,"金币／红包卡片"),
-        new Item("mine","mine_banner",Kind.TOGGLE,"横幅推广"),
+        new Item("mine","mine_banner",Kind.TOGGLE,"横幅及入口轮播推广"),
         new Item("mine","mine_brand",Kind.TOGGLE,"顶部品牌广告"),
         new Item("mine","mine_carousel",Kind.TOGGLE,"仅营销轮播"),
         new Item("mine","mine_ai",Kind.TOGGLE,"AI 入口"),
@@ -108,10 +108,11 @@ final class SettingsSchema {
         new Item("mineCards","mine_comments",Kind.TOGGLE,"评论（实验）"),
         new Item("mineCards","mine_creator",Kind.TOGGLE,"创作中心（实验）"),
         new Item("mineCards","mine_history",Kind.TOGGLE,"浏览历史（实验）"),
-        new Item("mineCards","mine_tasks",Kind.TOGGLE,"任务（实验）"),
+        new Item("mineCards","mine_tasks",Kind.TOGGLE,"任务入口及动态任务卡片"),
         new Item("mineCards","mine_bookshelf",Kind.TOGGLE,"书架（实验）"),
         new Item("mineCards","mine_all_functions",Kind.TOGGLE,"全部功能（实验）"),
         new Item("mineCards","mine_chatroom",Kind.TOGGLE,"动态推荐区域（含聊天室）"),
+        new Item("mineCards","mine_games",Kind.TOGGLE,"游戏推广（动态卡片）"),
         new Item("mineContent","mine_works",Kind.TOGGLE,"作品（实验）"),
         new Item("mineContent","mine_favorites",Kind.TOGGLE,"收藏（实验）"),
         new Item("mineContent","mine_liked",Kind.TOGGLE,"赞过（实验）"),
@@ -202,7 +203,7 @@ final class SettingsSchema {
         new Item("channels","channels",Kind.RULE,"频道隐藏规则"),
         new Item("channels","channel_order",Kind.RULE,"频道排序规则")
     );
-    static final List<String> CLEANUP=List.of("feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_work_search","mine_work_audio");
+    static final List<String> CLEANUP=List.of("feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_games","mine_work_search","mine_work_audio");
     static Map<String,List<String>> dependencies(){
         Map<String,List<String>> out=new LinkedHashMap<>();
         for(String key:Rules.AD_FLAGS)out.put(key,List.of("ads_master"));

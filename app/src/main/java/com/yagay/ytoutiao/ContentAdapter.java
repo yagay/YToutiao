@@ -73,6 +73,8 @@ final class ContentAdapter {
         Map.entry("com.ss.android.article.base.feature.feed.provider.RedPacketCellProvider$RedPacketCell","red_packet"),
         Map.entry("com.bytedance.article.common.model.feed.RecommendFollowDividerCell","follow_cards"),
         Map.entry("com.bytedance.smallvideo.feed.cell.UGCVideoRecommendUserCell","follow_cards"),
+        Map.entry("com.bytedance.ugc.dockerview.usercard.model.abs.BaseVideoRecommendUserCell","follow_cards"),
+        Map.entry("com.bytedance.ugc.dockerview.usercard.model.multi.VideoMultiRecommendUserCell","follow_cards"),
         Map.entry("com.bytedance.live_ecommerce.docker.combination.cell.LiveCombinationCell","commerce_cards"),
         Map.entry("com.bytedance.live_ecommerce.docker.questionnaire.ECQuestionnaireCell","commerce_cards"),
         Map.entry("com.ss.android.article.base.feature.feed.provider.SportLiveCellProvider$SportLiveCell","live")

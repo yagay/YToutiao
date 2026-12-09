@@ -1,1 +1,1 @@
-0.22.4 — clear whole dynamic recommendation region, regardless of card titles
+0.22.5 — native dynamic game/task regions, banner signposts and model-based recommendations

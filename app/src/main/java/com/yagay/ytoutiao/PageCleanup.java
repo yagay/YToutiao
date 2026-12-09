@@ -37,7 +37,8 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         if(active.get()!=a)activate(a);
     }
     void mineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.put(root,true);schedule();}}
-    void forgetMineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.remove(root);schedule();}}
+    void dynamicMineRoot(String key,View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){nativePage.registerDynamicRoot(key,root);schedule();}}
+    void forgetMineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.remove(root);nativePage.forgetDynamicRoots(root);schedule();}}
     private static boolean within(View child,View ancestor){for(View v=child;v!=null;v=v.getParent() instanceof View p?p:null)if(v==ancestor)return true;return false;}
     private View confirmedMineRoot(View decor){
         View chosen=null;android.graphics.Rect visible=new android.graphics.Rect();

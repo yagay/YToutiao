@@ -31,10 +31,11 @@ final class FeatureDescriptions {
         case "channel_sort" -> "按填写的真实频道 ID 排序，保留必要频道。";
         case "mine_mall" -> "隐藏个人页商城或电商相关容器。";
         case "mine_coin" -> "隐藏金币和红包容器。";
-        case "mine_banner" -> "隐藏个人页推广横幅。";
+        case "mine_banner" -> "清理原生横幅及快捷入口中含 bannerList 的动态轮播推广；不按活动名称识别。";
         case "mine_brand" -> "隐藏个人页品牌推广容器。";
         case "mine_carousel" -> "只清理原生营销轮播，不单独清理热点推荐区域；动态推荐区域开关也会包含此轮播。";
         case "mine_chatroom" -> "清理整个原生动态推荐区域，包括聊天室、其他轮播内容及独立热点推荐，不按标题过滤；保留其他功能卡片。";
+        case "mine_games" -> "清理我的页面两个服务端动态游戏推广容器，包含 Lynx 内容及其外层布局，不按标题匹配。";
         case "mine_ai" -> "隐藏个人页 AI 容器。";
         case "mine_audio" -> "隐藏听书或音频卡片。";
         case "mine_live" -> "隐藏个人页直播卡片。";
