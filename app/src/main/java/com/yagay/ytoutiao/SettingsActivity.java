@@ -261,10 +261,7 @@ public final class SettingsActivity extends Activity {
         if(key.startsWith("read_")||key.equals("search_web_select"))return "阅读与文本选择";
         return "广告与内容过滤";
     }
-    private static String evidenceDescription(CommonFeatureReport.Row row){
-        var n=row.counters();
-        return "注册 "+n.getOrDefault("registered",0L)+" · 未匹配 "+n.getOrDefault("missing",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)+" · 隔离 "+n.getOrDefault("isolated",0L);
-    }
+    private static String evidenceDescription(CommonFeatureReport.Row row){return com.yagay.hook.CommonRuntimeSnapshot.describe(row);}
     private void showStatusEvidence(List<CommonFeatureReport.Row> rows,String stamp,boolean observed){
         if(statusCards==null||statusClient==null||statusCounts==null||recentEvidence==null)return;
         statusClient.removeAllViews();
@@ -367,30 +364,10 @@ public final class SettingsActivity extends Activity {
                 });
             }
         });}catch(Exception e){if(catalog!=null)catalog.reportSaveFailure();Toast.makeText(this,"框架连接失效，请重新打开设置",Toast.LENGTH_LONG).show();}}
-    private void addAppearance(LinearLayout appearanceGroup){
-        String[] themes={"跟随系统","浅色","深色","纯黑"};
-        int selected=Math.max(0,Math.min(3,appearance.getInt("ui_theme",0)));
-        catalog.searchableAction(appearanceGroup,"action_theme","主题","","display",themes[selected],()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"主题",themes,selected,index->{
-            changeAppearance("ui_theme",index);return kotlin.Unit.INSTANCE;
-        }));
-        String[] densities={"标准","紧凑"};
-        int density=appearance.getInt("ui_density",0)==1?1:0;
-        catalog.searchableAction(appearanceGroup,"action_density","界面密度","","tune",densities[density],()->com.yagay.xhongguo.ui.CommonSettingsEditors.choices(theme,"界面密度",densities,density,index->{
-            changeAppearance("ui_density",index);return kotlin.Unit.INSTANCE;
-        }));
-        catalog.searchableAction(appearanceGroup,"action_color","主题颜色","","display","",()->com.yagay.xhongguo.ui.CommonPaletteEditor.choose(theme,"主题颜色",theme.getPaletteId(),index->{
-            if(index==com.yagay.xhongguo.ui.UiPalette.CUSTOM){
-                com.yagay.xhongguo.ui.CommonPaletteEditor.custom(theme,theme.getCustomRgb(),(rgb,done)->{
-                    if(appearance.edit().putInt("ui_color",index).putInt("ui_custom_rgb",rgb).commit()){done.run();refreshAppearance();}
-                    else Toast.makeText(this,"保存外观失败",Toast.LENGTH_SHORT).show();
-                    return kotlin.Unit.INSTANCE;
-                });
-            }else changeAppearance("ui_color",index);
-            return kotlin.Unit.INSTANCE;
-        }));
-        line(appearanceGroup,"恢复默认外观","","refresh","",false,()->{
-            if(appearance.edit().remove("ui_theme").remove("ui_density").remove("ui_color").remove("ui_custom_rgb").commit())refreshAppearance();
-        });
+    private void addAppearance(LinearLayout group){
+        for(var row:com.yagay.xhongguo.ui.CommonAppearance.rows(theme,appearance,this::refreshAppearance,
+            ()->Toast.makeText(this,"保存外观失败",Toast.LENGTH_SHORT).show()))
+            catalog.searchableAction(group,row.getKey(),row.getTitle(),"",row.getIcon(),row.getValue(),row.getRun());
     }
     private void changeAppearance(String key,int value){if(appearance.edit().putInt(key,value).commit())refreshAppearance();}
     private void refreshConnection(){
@@ -706,14 +683,7 @@ public final class SettingsActivity extends Activity {
         int start=report.indexOf("[features]"),end=report.indexOf("[routes]");
         return start>=0&&end>start?report.substring(start,end):report;
     }
-    private static String stateTitle(String state){
-        return switch(state){
-            case "DISABLED"->"未启用";case "MASTER_DISABLED"->"总开关关闭";case "POLICY_ENABLED"->"配置已开启";
-            case "MODULE_CHANGE_RECORDED"->"已观察模块操作";case "TRIGGERED_NO_CHANGE_EVIDENCE"->"已触发，未记录改变";
-            case "REGISTERED_NOT_TRIGGERED"->"已注册，尚未触发";case "UNMATCHED_OR_REGISTRATION_FAILED"->"未匹配或注册失败";
-            case "ISOLATED"->"已隔离";case "ERROR_NO_CHANGE_EVIDENCE"->"异常，未记录改变";default->"尚未检测或延迟注册";
-        };
-    }
+    private static String stateTitle(String state){return com.yagay.hook.CommonRuntimeSnapshot.title(state);}
     private void observeEvidence(){
         if(observingEvidence)return;
         try{getContentResolver().registerContentObserver(android.net.Uri.parse("content://"+ScanTransport.AUTHORITY+"/evidence"),false,evidenceObserver);observingEvidence=true;}catch(Exception ignored){}
