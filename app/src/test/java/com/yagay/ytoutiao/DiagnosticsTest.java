@@ -5,9 +5,17 @@ import static org.junit.Assert.*;
 public class DiagnosticsTest {
     @Test public void everyNonPolicyFlagHasRoute(){
         Set<String> covered=new HashSet<>(DiagnosticCatalog.POLICIES);
-        for(String route:List.of("feed:main","mine_mall:bind","mine_coin:bind","mine_banner:bind","mine_brand:bind","mine_carousel:bind","mine_ai:bind","mine_audio:bind","mine_live:bind","mine_playlet:bind","article_related:bind","video_related_live:bind","video-related:gate","detail:traditional","splash","search-web:draw","search:banner","ads:feed-autoplay","search:autoplay","tabs","channels","reading:select","comment:bind","media:system-connect","background:user-setting","background:native-pause-option","window:all-pages","gesture:half-progress","gesture:long-speed","video:prepare-speed","video:auto-next"))
+        for(String route:List.of("scan:context","mine:adapter-data","feed:main","mine_mall:bind","mine_coin:bind","mine_banner:bind","mine_brand:bind","mine_carousel:bind","mine_ai:bind","mine_audio:bind","mine_live:bind","mine_playlet:bind","article_related:bind","video_related_live:bind","video-related:gate","detail:traditional","splash","search-web:draw","search:banner","ads:feed-autoplay","search:autoplay","tabs","channels","reading:select","comment:bind","media:system-connect","background:user-setting","background:native-pause-option","window:all-pages","gesture:half-progress","gesture:long-speed","video:prepare-speed","video:auto-next"))
             covered.addAll(DiagnosticCatalog.features(route));
         assertEquals(Set.of(Rules.FLAGS),covered);
+    }
+    @Test public void pageCleanupRoutesCoverEveryPageFlag(){
+        Set<String> expected=new HashSet<>(PageCleanupRules.MINE_KEYS);
+        expected.addAll(PageCleanupRules.SETTINGS_KEYS);
+        assertEquals(expected,new HashSet<>(DiagnosticCatalog.features("scan:context")));
+        assertTrue(expected.containsAll(DiagnosticCatalog.features("mine:adapter-data")));
+        assertTrue(DiagnosticCatalog.features("mine:adapter-data").contains("mine_orders"));
+        for(String key:expected)assertEquals(key,DiagnosticCatalog.effectFeature(key+":hidden"));
     }
     @Test public void statesDoNotConfuseHookWithEffect(){
         assertEquals("REGISTERED_NOT_TRIGGERED",DiagnosticCatalog.state(true,true,false,1,0,0,0,0,0));
