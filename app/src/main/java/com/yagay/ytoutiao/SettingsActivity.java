@@ -405,58 +405,20 @@ public final class SettingsActivity extends Activity {
     private static final int NOTICE_ID=21051,NOTICE_PERMISSION=83;
     private static final String SHORTCUT="com.yagay.ytoutiao.shortcut.";
     private SharedPreferences entryPrefs(){return getSharedPreferences("module_entry",MODE_PRIVATE);}
-    private void configureNotification(){
-        boolean enabled=entryPrefs().getBoolean("notification",false);
-        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("通知栏模块快捷入口")
-            .setMessage(enabled?"已选择启用。可刷新通知或关闭入口。":"启用后可从通知栏打开设置、启停模块或重启今日头条。不启动常驻服务；启停和重启仍需要确认。")
-            .setNegativeButton("取消",null)
-            .setNeutralButton("关闭",(d,w)->{entryPrefs().edit().putBoolean("notification",false).apply();com.yagay.common.CommonModuleNotification.cancel(this,NOTICE_ID);})
-            .setPositiveButton(enabled?"刷新":"启用",(d,w)->{
-                if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
-                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTICE_PERMISSION);
-                }else{entryPrefs().edit().putBoolean("notification",true).apply();refreshNotification(true);}
-            }),theme);
+    private com.yagay.xhongguo.ui.CommonModuleEntry sharedEntry;
+    private com.yagay.xhongguo.ui.CommonModuleEntry moduleEntry(){
+        if(sharedEntry==null)sharedEntry=new com.yagay.xhongguo.ui.CommonModuleEntry(this,entryPrefs(),"YToutiao",NOTICE_ID,NOTICE_PERMISSION,()->theme,
+            ()->new Intent(this,SettingsActivity.class),()->prefs!=null&&ToutiaoApp.service!=null,
+            ()->prefs!=null&&prefs.getBoolean("enabled",Rules.defaultFlag("enabled")),
+            ()->{var control=switches.get("enabled");if(control!=null&&control.isEnabled())control.setChecked(!control.isChecked());},this::restartHost);
+        return sharedEntry;
     }
+    private void configureNotification(){moduleEntry().configure();}
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
-        super.onRequestPermissionsResult(code,permissions,results);
-        if(code!=NOTICE_PERMISSION)return;
-        if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED){
-            entryPrefs().edit().putBoolean("notification",true).apply();refreshNotification(true);
-        }else Toast.makeText(this,"通知权限未授予",Toast.LENGTH_SHORT).show();
+        super.onRequestPermissionsResult(code,permissions,results);moduleEntry().permissionResult(code,results);
     }
-    private android.app.PendingIntent shortcut(String name,int request){
-        Intent intent=new Intent(this,SettingsActivity.class).setAction(SHORTCUT+name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        return com.yagay.common.CommonModuleNotification.activityIntent(this,intent,request);
-    }
-    private void refreshNotification(boolean feedback){
-        if(!entryPrefs().getBoolean("notification",false))return;
-        var settings=shortcut("SETTINGS",NOTICE_ID);
-        String text="等待 LSPosed 连接";
-        try{
-            if(prefs!=null&&ToutiaoApp.service!=null)text=prefs.getBoolean("enabled",Rules.defaultFlag("enabled"))?"模块已启用":"模块已停用";
-        }catch(Exception|LinkageError ignored){}
-        var result=com.yagay.common.CommonModuleNotification.post(this,"module_shortcut","YToutiao 快捷入口",NOTICE_ID,
-            android.R.drawable.ic_menu_manage,"YToutiao 模块",text,settings,List.of(
-                new com.yagay.common.CommonModuleNotification.Action("设置",settings,android.R.drawable.ic_menu_edit),
-                new com.yagay.common.CommonModuleNotification.Action("启停模块",shortcut("TOGGLE",NOTICE_ID+1),android.R.drawable.ic_menu_view),
-                new com.yagay.common.CommonModuleNotification.Action("重启宿主",shortcut("RESTART",NOTICE_ID+2),android.R.drawable.ic_menu_close_clear_cancel)));
-        if(feedback)Toast.makeText(this,result==com.yagay.common.CommonModuleNotification.Result.POSTED?"快捷入口已显示":"通知不可用："+result.name(),Toast.LENGTH_LONG).show();
-    }
-    private void handleShortcut(Intent intent){
-        if(intent==null||intent.getAction()==null)return;
-        String action=intent.getAction();
-        if(!action.startsWith(SHORTCUT))return;
-        intent.setAction(Intent.ACTION_MAIN);
-        if(!entryPrefs().getBoolean("notification",false))return;
-        if(action.equals(SHORTCUT+"RESTART")){restartHost();return;}
-        if(action.equals(SHORTCUT+"TOGGLE")){
-            CompoundButton control=switches.get("enabled");
-            if(control==null||prefs==null||ToutiaoApp.service==null){Toast.makeText(this,"请先连接 LSPosed",Toast.LENGTH_LONG).show();return;}
-            com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle(control.isChecked()?"停用模块":"启用模块")
-                .setMessage("保留所有清理选项，只修改模块总开关。")
-                .setNegativeButton("取消",null).setPositiveButton("确认",(d,w)->control.setChecked(!control.isChecked())),theme);
-        }
-    }
+    private void refreshNotification(boolean feedback){moduleEntry().refresh(feedback);}
+    private void handleShortcut(Intent intent){moduleEntry().handle(intent);}
     private void openHost(){
         if(!com.yagay.common.CommonModuleActions.launch(this,ScanTransport.HOST))Toast.makeText(this,"未找到今日头条",Toast.LENGTH_SHORT).show();
     }
@@ -493,22 +455,7 @@ public final class SettingsActivity extends Activity {
     private void openHostInfo(){
         if(!com.yagay.common.CommonModuleActions.appInfo(this,ScanTransport.HOST))Toast.makeText(this,"无法打开应用信息",Toast.LENGTH_SHORT).show();
     }
-    private void launcherVisibility(){
-        ComponentName alias=new ComponentName(this,getPackageName()+".LauncherAlias");
-        boolean visible=getPackageManager().getComponentEnabledSetting(alias)!=android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-        if(!visible){
-            if(com.yagay.common.CommonModuleActions.launcherAlias(this,alias,true,true))Toast.makeText(this,"桌面图标已恢复",Toast.LENGTH_SHORT).show();
-            else Toast.makeText(this,"恢复失败",Toast.LENGTH_SHORT).show();
-            return;
-        }
-        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("隐藏模块桌面图标")
-            .setMessage("只隐藏 YToutiao 自身桌面图标，不隐藏今日头条。请先确认可以通过 LSPosed 管理器打开模块设置。")
-            .setNegativeButton("取消",null).setPositiveButton("确认隐藏",(dialog,w)->{
-                if(ToutiaoApp.service==null){Toast.makeText(this,"框架未连接，不允许隐藏",Toast.LENGTH_LONG).show();return;}
-                boolean ok=com.yagay.common.CommonModuleActions.launcherAlias(this,alias,false,true);
-                Toast.makeText(this,ok?"桌面图标已隐藏，可通过 LSPosed 打开设置":"隐藏失败",Toast.LENGTH_LONG).show();
-            }),theme);
-    }
+    private void launcherVisibility(){moduleEntry().launcherVisibility(new ComponentName(this,getPackageName()+".LauncherAlias"));}
     private static final int BACKUP_EXPORT=78,BACKUP_IMPORT=79;
     private void chooseBackup(boolean restore){
         if(!canEdit())return;

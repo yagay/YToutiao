@@ -4,3 +4,4 @@ YCommon 0.2.20 unified bottom navigation background verification
 YCommon 0.2.21 shared status and tools templates verification
 YCommon 0.2.22 complete shared home and status rendering
 YCommon 0.2.25 typed catalog appearance and runtime presentation verification
+YCommon 0.2.26 shared module entry and settings presentation
