@@ -58,7 +58,7 @@ public final class SettingsActivity extends Activity {
     @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null)includeRoot=b.getBoolean("include_root");render();if(b==null)handleShortcut(getIntent());}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleShortcut(intent);}
     @Override protected void onResume(){
-        super.onResume();resumed=true;connectionRetries=0;ToutiaoApp.observe(connectionObserver);onConnectionChanged();
+        super.onResume();resumed=true;connectionRetries=0;ToutiaoApp.observe(connectionObserver);onConnectionChanged();if(catalog!=null)catalog.refreshSystemBars();
         listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);updater().checkAutomatic();
     }
     private Map<String,Object> readSettings(SharedPreferences source){
@@ -131,7 +131,6 @@ public final class SettingsActivity extends Activity {
         }catch(Exception|LinkageError ignored){prefs=null;boundService=null;}
         appearance=getSharedPreferences("module_appearance",MODE_PRIVATE);
         theme=new com.yagay.xhongguo.ui.UiTheme(this,appearance,null,false);
-        theme.window(getWindow());
         Set<String> capabilities=new LinkedHashSet<>(Arrays.asList(Rules.FLAGS));capabilities.addAll(Rules.TEXT_KEYS);
         catalog=new com.yagay.xhongguo.ui.CommonCatalogHost(this,theme,getSharedPreferences("common_catalog_ui",MODE_PRIVATE),
             new int[]{R.drawable.ic_nav_home,R.drawable.ic_nav_features,R.drawable.ic_nav_status,R.drawable.ic_nav_tools},
@@ -142,7 +141,7 @@ public final class SettingsActivity extends Activity {
         catalog.defaultFavorites(List.of("ads_master","feed_ads","tabs_enabled","read_select","diagnostics"));
         catalog.cleanupKeys(SettingsSchema.countedCleanup());
         catalog.checkboxKeys(SettingsSchema.checkboxKeys());
-        root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
+        root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
         moduleVersion="0.22.11-nav-first-frame";
@@ -295,6 +294,7 @@ public final class SettingsActivity extends Activity {
         statusCards.evidenceGroups(recentEvidence,sections);
     }
     private void label(LinearLayout p,String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(theme.getText());t.setPadding(0,dp(8),0,dp(8));p.addView(t);}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus&&catalog!=null)catalog.refreshSystemBars();}
     @Override public void onBackPressed(){if(catalog==null||!catalog.back())super.onBackPressed();}
     @Override protected void onPause(){resumed=false;ToutiaoApp.removeObserver(connectionObserver);connectionHandler.removeCallbacks(retryConnection);if(catalog!=null)catalog.flushDraft();if(listenedPrefs!=null)try{listenedPrefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(Exception ignored){}listenedPrefs=null;if(observingEvidence){try{getContentResolver().unregisterContentObserver(evidenceObserver);}catch(Exception ignored){}observingEvidence=false;}super.onPause();}
     private LinearLayout named(LinearLayout p,String title){pageNames.put(p,title);return p;}
