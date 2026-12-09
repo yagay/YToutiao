@@ -89,7 +89,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
             if(key==null)continue;
             // Shortcuts are handled by their verified native model and not a second owner.
-            if(MineShortcutRules.KEYS.contains(key))continue;
+            if(MineShortcutRules.KEYS.contains(key)&&!insideShortcutSection(v,root))continue;
             if(!insideMine(v,root))continue;
             if(nativePage.ownsAncestor(v))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
@@ -108,6 +108,11 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             target.setVisibility(View.GONE);event.accept(key+":hidden","scoped exact-label row");
         }
         for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}
+    }
+    private static boolean insideShortcutSection(View v,View root){
+        for(View p=v;p!=null&&p!=root;p=p.getParent() instanceof View parent?parent:null)
+            if(NativePageCleanup.owner(p,MineShortcutCleanup.BLOCK)||NativePageCleanup.owner(p,MineShortcutCleanup.COIN)||NativePageCleanup.owner(p,MineShortcutCleanup.HOT))return true;
+        return false;
     }
     private static boolean insideMine(View v,View root){
         for(View p=v;p!=null&&p!=root;p=p.getParent() instanceof View parent?parent:null){

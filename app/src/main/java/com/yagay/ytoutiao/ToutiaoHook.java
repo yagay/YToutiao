@@ -55,7 +55,6 @@ public final class ToutiaoHook extends XposedModule {
     private volatile boolean detailedDiagnostics;
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
     private final NativeVisibility nativeVisibility=new NativeVisibility(this::enabled,key->scanInventory.observed(key),this::event);
-    private final Map<TextView,String> selectable=Collections.synchronizedMap(new WeakHashMap<>());
     private final Set<String> installed=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"YToutiao-resolver");t.setDaemon(true);return t;
@@ -136,7 +135,7 @@ public final class ToutiaoHook extends XposedModule {
         installScanContext();
         installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
         installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installReading();installWebEnhancements();installCommentSelection();installRelated();installPlayback();installPlayerTools();installNativePlaybackEnhancements();scheduleSemanticRoutes();
+        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installWebEnhancements();installCommentSelection();installRelated();installPlayback();installPlayerTools();installNativePlaybackEnhancements();scheduleSemanticRoutes();
         Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());diagnosticStore.checkpoint();
         try{listener=(p0,k)->{
             synchronized(this){filterSnapshot=null;}
@@ -388,7 +387,7 @@ public final class ToutiaoHook extends XposedModule {
             null,(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
     }
     private void mine(String key,String owner,String method,String...args){
-        register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{
+        register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),c->{if(c.getThisObject() instanceof View v)nativeVisibility.beforeBind(v);return null;},(c,r)->{
             if(c.getThisObject() instanceof View v)mineVisibility(key,v);return r;
         });
     }
@@ -407,11 +406,11 @@ public final class ToutiaoHook extends XposedModule {
             return r;
         });
         String ad="com.bytedance.news.ad.api.domain.detail.IDetailAd";
-        register("detail:traditional",new Spec(DETAIL,"bindDetailAd",void.class,ad,"int"),null,this::detail);
-        register("detail:traditional2",new Spec(DETAIL,"bindDetailAd",void.class,ad,"boolean",DynamicHookResolver.Contract.HOST_REF),null,this::detail);
-        register("detail:kmp",new Spec(KMP_DETAIL,"innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),null,this::detail);
-        register("detail:article-wrapper",new Spec("com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout","innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,"com.ss.android.detail.feature.detail2.model.DetailParams"),null,this::detail);
-        register("detail:visibility",new Spec(DETAIL,"controlVisibility",void.class,"int"),null,this::detail);
+        register("detail:traditional",new Spec(DETAIL,"bindDetailAd",void.class,ad,"int"),this::beforeNativeView,this::detail);
+        register("detail:traditional2",new Spec(DETAIL,"bindDetailAd",void.class,ad,"boolean",DynamicHookResolver.Contract.HOST_REF),this::beforeNativeView,this::detail);
+        register("detail:kmp",new Spec(KMP_DETAIL,"innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),this::beforeNativeView,this::detail);
+        register("detail:article-wrapper",new Spec("com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout","innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,"com.ss.android.detail.feature.detail2.model.DetailParams"),this::beforeNativeView,this::detail);
+        register("detail:visibility",new Spec(DETAIL,"controlVisibility",void.class,"int"),this::beforeNativeView,this::detail);
         register("search:word-ad",new Spec("com.android.bytedance.respaces.ad.search_word.SearchWordAdServiceImpl","cacheSearchWordInfo",void.class,"com.bytedance.android.ttdocker.cellref.CellRef"),null,(c,r)->{scanInventory.observed("search_ads");event("search:ad-observed","native cache");return r;});
         // Search/video ad factory return contracts not verified; observe, do not return null.
         try{
@@ -419,20 +418,16 @@ public final class ToutiaoHook extends XposedModule {
             register("video:ad-observe",new Spec("com.bytedance.news.ad.shortvideo.services.ShortVideoAdServiceImpl","constructShortVideoAd",type,"org.json.JSONObject"),null,(c,r)->{if(r!=null){scanInventory.observed("video_ads");event("video:ad-observed","factory");}return r;});
         }catch(Exception|LinkageError e){Log.w(TAG,"Video ad contract missing",e);}
     }
+    private Object[] beforeNativeView(XposedInterface.Chain c){if(c.getThisObject() instanceof View v)nativeVisibility.beforeBind(v);return null;}
     private Object detail(XposedInterface.Chain c,Object result){
         if(Looper.myLooper()!=Looper.getMainLooper())return result;
-        Object target=c.getThisObject();Object obj=target instanceof View?target:adapter==null?null:adapter.read(target,"getDetailAdLayoutView");
+        Object target=c.getThisObject();Object obj=target instanceof View?target:null;
         if(obj instanceof View v)nativeVisibility.bind("article_ads",v);
         return result;
     }
     private void restoreOwnedViews(){
         nativeVisibility.refresh();
-        synchronized(selectable){
-            var it=selectable.entrySet().iterator();while(it.hasNext()){
-                var entry=it.next();TextView v=entry.getKey();
-                if(!enabled(entry.getValue())){if(v!=null&&v.isTextSelectable())v.setTextIsSelectable(false);it.remove();}
-            }
-        }
+
     }
     private void installNavigation(){
         register("tabs",new Spec("com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer","updateTabs",void.class,"java.util.List","java.util.List","com.ss.android.article.base.feature.personalize.model.event.PersonalizeTabLoadedEvent"),c->{
@@ -528,24 +523,6 @@ public final class ToutiaoHook extends XposedModule {
         });
         mine("video_related_live","com.ss.android.video.impl.detail.live.RelatedLiveView","bindItem","com.api.data.NewVideoRef","com.ss.android.xigualive.api.data.XiguaLiveData");
     }
-    private void installReading(){
-        for(String owner:List.of("com.bytedance.ugc.article.detail.container.ArticleDetailActivity","com.bytedance.ugc.article.detail.kmp.impl.activity.ArticleDetailKmpActivity"))
-        register("reading:select:"+owner,new Spec(owner,"onWindowFocusChanged",void.class,"boolean"),null,(c,r)->{
-            if(!enabled("read_select")||!Boolean.TRUE.equals(c.getArg(0))||!(c.getThisObject() instanceof Activity a)||Looper.myLooper()!=Looper.getMainLooper())return r;
-            ArrayDeque<View> queue=new ArrayDeque<>();queue.add(a.getWindow().getDecorView());int visited=0;
-            while(!queue.isEmpty()&&visited++<500){
-                View v=queue.removeFirst();
-                if(v instanceof TextView t&&v.getId()!=View.NO_ID){
-                    String name="";try{name=a.getResources().getResourceEntryName(v.getId());}catch(Exception ignored){}
-                    // Comment selection is owned by its binding/recycling hook, not a second traversal.
-                    if(enabled("read_select")&&Set.of("article_content","article_body","article_text","content_text").contains(name)&&!t.isTextSelectable()){
-                        selectable.putIfAbsent(t,"read_select");t.setTextIsSelectable(true);event("reading:selectable","native article text");
-                    }
-                }
-                if(v instanceof ViewGroup g)for(int i=0;i<g.getChildCount()&&queue.size()<500;i++)queue.add(g.getChildAt(i));
-            }return r;
-        });
-    }
     private void installWebEnhancements(){
         // Both search classes delegate load/draw to android.webkit.WebView in 17.6.9.
         for(String owner:List.of("com.android.bytedance.search.hostapi.SearchWebView","com.android.bytedance.search.webview.DedicatedSearchWebView")){
@@ -579,6 +556,20 @@ public final class ToutiaoHook extends XposedModule {
                     if(c.getArg(0) instanceof android.webkit.WebView w)webTools.navigate(w,false);return r;
                 });
             }
+        }
+        String wap="com.toutiao.kmp.article.detail.container.page.wap.WAPNestedScrollContainer";
+        String observable="com.toutiao.kmp.article.detail.container.page.wap.ObservableWebView";
+        // Current APK classes9.dex: loadUrl reads the unique ObservableWebView field and invokes WebView.loadUrl.
+        for(String callback:List.of("loadUrl","onAttachedToWindow")){
+            String[] parameters=callback.equals("loadUrl")?new String[]{"java.lang.String"}:new String[0];
+            register("article-web:kmp-load:"+callback,new Spec(wap,callback,void.class,parameters),null,(c,r)->{
+                Object target=c.getThisObject();
+                if(target!=null){
+                    Class<?> owner=Class.forName(wap,false,loader);
+                    Field field=ReflectiveMembers.uniqueField(owner,observable);
+                    if(ReflectiveMembers.readField(target,field) instanceof android.webkit.WebView w)webTools.navigate(w,false);
+                }return r;
+            });
         }
         register("article-web:kmp-scroll",new Spec("com.toutiao.kmp.article.detail.container.page.wap.ObservableWebView","onScrollChanged",void.class,"int","int","int","int"),null,(c,r)->{
             if(c.getThisObject() instanceof android.webkit.WebView w)webTools.draw(w,false);return r;
@@ -662,7 +653,7 @@ public final class ToutiaoHook extends XposedModule {
         nativeGate("video:auto-next",manager,"isAutoPlayNext","video_no_auto_next",false);
         register("video:prepare-speed",new Spec(controller,"onPrepared",void.class,"com.ss.ttvideoengine.TTVideoEngine"),null,(c,r)->{
             if(adapter==null)return r;
-            Object target=c.getThisObject();if(target==null||adapter.bool(target,"isReleased"))return r;
+            Object target=c.getThisObject();if(target==null||!Boolean.FALSE.equals(adapter.read(target,"isReleased")))return r;
             Object entity=adapter.read(target,"getPlayEntity"),currentEngine=adapter.read(target,"getVideoEngine");
             if(entity==null||currentEngine==null||currentEngine!=c.getArg(0))return r;
             Object old=adapter.read(target,"getPlaybackParams");
@@ -670,7 +661,7 @@ public final class ToutiaoHook extends XposedModule {
             if(lease!=null&&old!=lease.applied()){appliedSpeed.remove(target);lease=null;}
             Object adId=adapter.read(entity,"getAdId");
             String vid=adapter.str(entity,"getVideoId");
-            boolean eligible=adId instanceof Number n&&n.longValue()==0&&!adapter.bool(entity,"isMusic")&&!vid.isEmpty();
+            boolean eligible=adId instanceof Number n&&n.longValue()==0&&Boolean.FALSE.equals(adapter.read(entity,"isMusic"))&&!vid.isEmpty();
             float speed=PlaybackPolicy.speed(value("default_speed"));
             if(!enabled("default_speed_enabled")||!eligible||!Float.isFinite(speed)){
                 if(lease!=null){restoreSpeed(target,lease);appliedSpeed.remove(target);}
@@ -692,8 +683,8 @@ public final class ToutiaoHook extends XposedModule {
             }
             type.getMethod("setSpeed",float.class).invoke(next,speed);
             setPlaybackParams(target,next);
-            if(adapter.read(target,"getPlaybackParams")==next)appliedSpeed.put(target,new SpeedLease(vid,baseline,next,speed));
-            event("video:speed-applied","speed="+speed);return r;
+            if(adapter.read(target,"getPlaybackParams")==next){appliedSpeed.put(target,new SpeedLease(vid,baseline,next,speed));event("video:speed-applied","speed="+speed);}
+            else event("video:speed-unconfirmed","native parameter ownership not confirmed");return r;
         });
         register("video:release",new Spec(controller,"release",void.class),null,(c,r)->{appliedSpeed.remove(c.getThisObject());return r;});
     }
@@ -702,7 +693,7 @@ public final class ToutiaoHook extends XposedModule {
         setter.setAccessible(true);setter.invoke(target,params);
     }
     private void restoreSpeed(Object target,SpeedLease lease)throws Exception{
-        if(adapter==null||adapter.bool(target,"isReleased")||adapter.read(target,"getPlaybackParams")!=lease.applied())return;
+        if(adapter==null||!Boolean.FALSE.equals(adapter.read(target,"isReleased"))||adapter.read(target,"getPlaybackParams")!=lease.applied())return;
         Class<?> type=Class.forName("com.ss.ttm.player.PlaybackParams",false,loader);
         Object baseline=lease.baseline();
         if(baseline==null){

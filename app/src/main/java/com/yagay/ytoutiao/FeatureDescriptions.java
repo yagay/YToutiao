@@ -46,14 +46,14 @@ final class FeatureDescriptions {
         case "window_all_pages" -> "启用官方小窗页面配置，不授予系统权限。";
         case "search_autoplay" -> "关闭官方搜索视频自动播放。";
         case "video_no_auto_next" -> "关闭官方自动下一条配置。";
-        case "default_speed_enabled" -> "在支持的传统播放器设置默认倍速，保留手动选择。";
+        case "default_speed_enabled" -> "在当前 APK 已确认的 VideoController 播放器设置默认倍速，保留手动选择。";
         case "video_related_live" -> "隐藏视频详情相关推荐直播容器。";
-        case "read_select" -> "在已识别文章正文上启用文字选择。";
+        case "read_select" -> "在官方文章 WebView 和 KMP WAP 正文上启用文字选择，仅匹配确认的正文 DOM；远端页面待验证。";
         case "read_comment_select" -> "在评论及回复绑定时启用文字选择，尊重原生选择服务。";
         case "search_web_select" -> "仅在官方搜索网页尝试开启文字选择。";
         case "article_related" -> "隐藏原生文章相关推荐容器。";
         case "diagnostics" -> "记录额外命中证据及模块回调耗时。";
         case "auto_repair" -> "允许失败熔断后尝试重新注册，修复后仍需验证效果。";
-        default -> NativePageCleanup.MINE_KEYS.contains(key)||NativePageCleanup.SETTING_KEYS.contains(key)?"根据官方17.6.9 APK原生字段或布局行ID定位；仅隐藏界面，不修改系统设置，实际生效需真机验证。":PageCleanupRules.MINE_KEYS.contains(key)||PageCleanupRules.SETTINGS_KEYS.contains(key)?"仅在已识别的官方页面匹配完整标签和可点击行；隐藏可恢复，实际覆盖及布局需真机验证。":"宿主适配功能，实际效果需验证。";
+        default -> NativePageCleanup.MINE_KEYS.contains(key)||NativePageCleanup.SETTING_KEYS.contains(key)?"根据官方17.6.9 APK原生字段、资源名称及布局语义定位；仅隐藏界面，不修改系统设置，实际生效需真机验证。":PageCleanupRules.MINE_KEYS.contains(key)||PageCleanupRules.SETTINGS_KEYS.contains(key)?"仅在已识别的官方页面匹配完整标签和可点击行；隐藏可恢复，实际覆盖及布局需真机验证。":"宿主适配功能，实际效果需验证。";
     };}
 }

@@ -17,7 +17,7 @@ final class DiagnosticCatalog {
         if(route.equals("search:autoplay"))return List.of("search_autoplay");
         if(route.startsWith("tabs"))return List.of("tabs_enabled");
         if(route.startsWith("channels")||route.startsWith("channel:"))return List.of("channels_enabled","channel_sort");
-        if(route.startsWith("reading:")||route.startsWith("article-web:"))return List.of("read_select");
+        if(route.startsWith("article-web:"))return List.of("read_select");
         if(route.startsWith("comment:"))return List.of("read_comment_select");
         if(route.startsWith("video-related:"))return List.of("video_related_ads");
         if(route.startsWith("media:"))return List.of("system_media");
@@ -37,7 +37,7 @@ final class DiagnosticCatalog {
     static String effectFeature(String id){
         if(id.equals("detail:hidden"))return "article_ads";
         if(id.equals("splash:hide"))return "splash_ads";
-        if(id.equals("reading:selectable")||id.equals("article-web:style"))return "read_select";
+        if(id.equals("article-web:style"))return "read_select";
         if(id.equals("comment:selection"))return "read_comment_select";
         if(id.equals("search-web:matched"))return "search_web_ads";
         if(id.equals("video:speed-applied"))return "default_speed_enabled";

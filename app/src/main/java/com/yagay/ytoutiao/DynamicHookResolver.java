@@ -51,6 +51,7 @@ final class DynamicHookResolver {
     static CallAnchor callAnchor(Contract c){
         if(c.owner().equals(MANAGER)&&c.result()==boolean.class&&c.params().length==0)return GATES.get(c.name());
         if(c.owner().equals("com.bytedance.meta.setting.MetaLayerSettingsManager")&&c.name().equals("getMakeMediaSessionConnectToSystem"))return new CallAnchor("Lcom/ss/android/metaplayer/settings/MetaNormalLayerSettings;->getMakeMediaSessionConnectToSystem()Z",null);
+        if(c.owner().equals("com.toutiao.kmp.article.detail.container.page.wap.WAPNestedScrollContainer")&&c.name().equals("loadUrl"))return new CallAnchor("Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V",null);
         if(c.owner().equals(MINE+"MineCoinAndFunctionBlockView")&&c.name().equals("setFunctionData"))return new CallAnchor("Lcom/bytedance/minepage/page/profile/view/MineCoinAndFunctionBlockView;->bindFunctionItems()V",null);
         return null;
     }
@@ -133,7 +134,7 @@ final class DynamicHookResolver {
             if(c.hasReferenceSlot()){
                 Class<?> owner=Class.forName(c.owner(),false,loader);
                 for(Method candidate:owner.getDeclaredMethods())if(c.exactShape(candidate)){
-                    signatures.add(Arrays.stream(candidate.getParameterTypes()).map(Class::getName).toList());
+                    signatures.add(Arrays.stream(candidate.getParameterTypes()).map(Class::getName).collect(java.util.stream.Collectors.toList()));
                     if(signatures.size()>24)throw new NoSuchMethodException("too many reference shapes");
                 }
             }else signatures.add(Arrays.asList(c.params()));

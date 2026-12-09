@@ -60,14 +60,14 @@ final class MineShortcutCleanup {
         Set<String> result=new HashSet<>();for(String key:MineShortcutRules.KEYS)if(enabled.test(key))result.add(key);return Set.copyOf(result);
     }
     Object prepare(Object target,Object model,boolean argument){
-        if(!main()||!(target instanceof View v)||model==null||!model.getClass().getName().equals(BEAN))return model;
+        if(!main()||!(target instanceof View v))return model;
         restoreOwned(v);
         bindings.remove(v);
-        if(!scoped(v))return model;
+        if(!scoped(v)||model==null||!model.getClass().getName().equals(BEAN))return model;
         Set<String> selected=selection();
         try{
             Field f=ReflectiveMembers.field(model.getClass(),"signposts");
-            if(f==null||!(f.get(model) instanceof List<?> source))return model;
+            if(f==null||f.getType()!=List.class||!(f.get(model) instanceof List<?> source))return model;
             MineShortcutRules.Result filtered=MineShortcutRules.filter(source,item->{
                 String key=NativePageCleanup.itemRole(item);if(key!=null)observed.accept(key);return key;
             },selected::contains);
@@ -80,7 +80,8 @@ final class MineShortcutCleanup {
                 else{
                     Constructor<?> ctor=model.getClass().getDeclaredConstructor(model.getClass());ctor.setAccessible(true);
                     copy=ctor.newInstance(model);
-                    f.set(copy,new ArrayList<>(filtered.items()));
+                    List<?> detached=new ArrayList<>(filtered.items());f.set(copy,detached);
+                    if(f.get(copy)!=detached)throw new IllegalStateException("section copy rejected");
                 }
             }
             bindings.put(v,new Binding(model,argument,selected,filtered.removed(),!filtered.removed().isEmpty()&&filtered.items().isEmpty(),hideRow));

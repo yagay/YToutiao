@@ -15,6 +15,7 @@ final class NativeVisibility {
         Entry(String key){this.key=key;}
     }
     NativeVisibility(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){this.enabled=enabled;this.observed=observed;this.event=event;}
+    void beforeBind(View v){if(v==null||Looper.myLooper()!=Looper.getMainLooper())return;Entry e=views.get(v);if(e!=null)restore(v,e);}
     void bind(String key,View v){
         if(v==null||Looper.myLooper()!=Looper.getMainLooper())return;
         Entry entry=views.get(v);
