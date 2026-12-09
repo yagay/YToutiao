@@ -45,6 +45,8 @@ public final class ToutiaoHook extends XposedModule {
     private final Set<Method> attemptedResponseGetters=new HashSet<>();
     private volatile String currentTab="";
     private final ScanInventory scanInventory=new ScanInventory();
+    private final Set<String> popupIds=Collections.synchronizedSet(new LinkedHashSet<>());
+    private final Set<String> popupManagerOwners=ConcurrentHashMap.newKeySet();
     private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key));
     private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
@@ -262,7 +264,7 @@ public final class ToutiaoHook extends XposedModule {
         if(nextEpoch.isEmpty())nextEpoch="initial";
         DiagnosticStore store=diagnosticStore;
         if(!Objects.equals(nextEpoch,diagnosticEpoch)){
-            diagnosticEpoch=nextEpoch;counts.clear();diagnostics.clear();if(store!=null)store.clearPrevious();
+            diagnosticEpoch=nextEpoch;counts.clear();popupIds.clear();diagnostics.clear();if(store!=null)store.clearPrevious();
         }
         if(store!=null)store.checkpoint();
         if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
@@ -298,6 +300,8 @@ public final class ToutiaoHook extends XposedModule {
             AtomicInteger n=counts.get(entry.getValue());
             trace.append(entry.getKey()).append('=').append(n==null?0:Math.max(0,n.get())).append('\n');
         }
+        trace.append("\n[popup-ids]\n");
+        synchronized(popupIds){for(String id:popupIds)trace.append(id).append('\n');}
         return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary)+scanInventory.diagnosticReport()+trace;
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
@@ -696,7 +700,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     private View extraRoot(Object owner,String field){
         if(owner instanceof View v&&field.isEmpty())return v;
-        Object result=ReflectiveMembers.readField(owner,field);
+        Object result=field.equals("@unique-view")&&owner!=null?ReflectiveMembers.readField(owner,ReflectiveMembers.uniqueField(owner.getClass(),"android.view.View")):ReflectiveMembers.readField(owner,field);
         return result instanceof View v?v:null;
     }
     private void extraView(String key,String owner,String method,String field,String...params){
@@ -712,7 +716,49 @@ public final class ToutiaoHook extends XposedModule {
             event(key+":hidden","native dedicated list emptied");return args;
         },null);
     }
+    private String popupKey(Object request){
+        if(request==null)return null;
+        String known=ExtraCleanupCatalog.popupRole(request.getClass());
+        if(known!=null)return known;
+        if(!NativePageCleanup.owner(request,ExtraCleanupCatalog.LYNX_REQUEST))return null;
+        try{
+            Method getter=ReflectiveMembers.getter(request.getClass(),"getComponentId","java.lang.String");
+            Object result=getter==null?null:getter.invoke(request);
+            if(!(result instanceof String id)||!ExtraCleanupCatalog.validPopupId(id))return null;
+            if(flag("diagnostics"))synchronized(popupIds){if(popupIds.size()<48)popupIds.add(id);}
+            scanInventory.observed("home_lynx_popup");
+            return ExtraCleanupCatalog.popupSelected(id,Rules.lines(value("home_popup_ids")))?"home_lynx_popup":null;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){event("extra:popup-id-error",e.getClass().getSimpleName());return null;}
+    }
+    private void installPopupQueue(){
+        try{
+            String manager="com.bytedance.component.silk.road.subwindow.GlobalMutexSubWindowManager";
+            Class<?> iface=Class.forName("com.bytedance.component.silk.road.subwindow.manager.IMutexSubWindowManager",false,loader);
+            Class<?> request=Class.forName("com.bytedance.component.silk.road.subwindow.SubWindowRqst",false,loader);
+            for(String name:List.of("getUnitedMutexSubWindowManager","getLastUnitedMutexSubWindowManager")){
+                String[] params=name.startsWith("getUnited")?new String[]{"android.app.Activity"}:new String[0];
+                register("extra:popup-manager:"+name,new Spec(manager,name,iface,params),null,(c,r)->{
+                    if(r==null||!iface.isInstance(r))return r;
+                    Class<?> owner=r.getClass();
+                    if(popupManagerOwners.size()>=8||!popupManagerOwners.add(owner.getName()))return r;
+                    for(String method:List.of("enqueueRqst","enqueueRqstTop")){
+                        Method m=owner.getMethod(method,request);
+                        if(m.getReturnType()!=boolean.class||Modifier.isAbstract(m.getModifiers())||Modifier.isStatic(m.getModifiers()))continue;
+                        register("extra:popup-queue:"+m.getDeclaringClass().getName()+"#"+method,
+                            new Spec(m.getDeclaringClass().getName(),method,boolean.class,request.getName()),chain->{
+                                String key=popupKey(chain.getArg(0));
+                                if(key==null)return null;
+                                scanInventory.observed(key);if(!enabled(key))return null;
+                                event(key+":hidden","specific native request denied before enqueue");
+                                return BLOCK_FALSE;
+                            },null);
+                    }return r;
+                });
+            }
+        }catch(Exception|LinkageError e){event("extra:popup-manager-error",e.getClass().getSimpleName());}
+    }
     private void installExtraCleanup(){
+        installPopupQueue();
         suppress("home_promotion","com.ss.android.article.news.activity.components.dependimpl.TTMAPromotionComponent","tryShowPromotionView",void.class,"java.lang.String");
         suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToEnqueuePopup",boolean.class,"boolean");
         suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToShowPopup",boolean.class,"com.android.bytedance.respaces.holiday.model.HolidayResourceConfig");
@@ -723,7 +769,7 @@ public final class ToutiaoHook extends XposedModule {
         suppress("home_exit_guide","com.bytedance.gpt.home.presenter.AIHomePageExitGuide","tryShowMainExitDialogSuccess",boolean.class,"kotlin.jvm.functions.Function0");
         // The inherited request gate has exact subtype allowlisting. No global Lynx/privacy/login block.
         register("extra:popup-gate",new Spec("com.bytedance.subwindow.rqst.GlobalTTSubWindowRsqt","checkCanShow",boolean.class),null,(c,r)->{
-            Object target=c.getThisObject();String key=target==null?null:ExtraCleanupCatalog.popupRole(target.getClass());
+            Object target=c.getThisObject();String key=popupKey(target);
             if(key==null||!Boolean.TRUE.equals(r))return r;
             scanInventory.observed(key);if(!enabled(key))return r;
             event(key+":hidden","specific native popup request denied");return false;
@@ -735,6 +781,7 @@ public final class ToutiaoHook extends XposedModule {
         extraView("comment_related",comment+"relatedarticle.slice.RelatedArticleBottomSlice","bindData","sliceView");
         extraView("comment_search_words",comment+"relatedarticle.slice.RelatedArticlePresetWordSlice","bindData","sliceView");
         extraView("comment_ai",comment+"slices.resourcecard.AICommentAnalysisSlice","bindData","sliceView");
+        suppress("comment_ai",comment+"commentlist.delegates.AICommentAnalysisDelegate","showAICommentAnalysisFragment",void.class);
         extraView("video_survey","com.ss.android.ugc.detail.detail.questionnaire.view.MVQuestionnaireView","bind","","com.bytedance.tiktok.base.model.questionnaire.MVQuestionnaireDetail","androidx.lifecycle.ViewModelStore","androidx.lifecycle.LifecycleOwner","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function2","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function1");
         suppress("video_mall_insert","com.ss.android.ugc.detail.refactor.ui.ab.component.thirdbusiness.InsertMallSignCardComponent","tryInsertCartryd",void.class,"com.ss.android.ugc.detail.detail.model.Media","com.bytedance.smallvideo.api.ITikTokFragment","java.lang.String");
         extraView("video_related","com.tt.android.xigua.detail.view.RelatedView","bindData","",DynamicHookResolver.Contract.HOST_REF,"int");
@@ -743,10 +790,15 @@ public final class ToutiaoHook extends XposedModule {
         extraView("video_slide_guide",slide,"showSlideGuide","","boolean");
         extraView("video_slide_guide",slide,"showSlideGuide","","boolean","java.lang.String");
         extraView("video_slide_guide","com.bytedance.ugc.story.guide.StorySlideGuideLayout","tryShowNewSlideHorizontalGuide","");
-        extraList("search_guess","com.android.bytedance.search.init.utils.SearchWordAdapter","initAdapterData");
+        String guess="com.android.bytedance.search.views.GuessSearchView";
+        extraView("search_guess",guess,"initViews","");
+        extraView("search_guess",guess,"setSearchParams","","com.android.bytedance.search.dependapi.model.SearchCommonEventParams");
+        extraView("search_guess",guess,"reportShowEvent","");
+        extraView("search_guess",guess,"doRefresh","","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function0");
         extraList("search_guide","com.android.bytedance.search.multicontainer.ui.tab.guidesearch.GuideSearchAdapter","replaceData");
         extraView("search_feed_hint","com.android.bytedance.search.stagger.vh.SearchHintViewHolder","bind","itemView","com.bytedance.android.ttdocker.cellref.CellRef","com.ss.android.article.base.feature.feed.docker.DockerContext");
         watchMine("mine_ai",MineShortcutCleanup.PREFIX+"MineAiBotsView","updateData","java.util.List");
+        extraView("feed_microgame","com.ss.android.video.impl.videocard.widget.gamestation.GameStationCardHolder","tryShowGameStationCard","@unique-view","com.ss.android.article.base.feature.feed.docker.DockerContext");
     }
     private void installRelated(){
         String p="com.ss.android.detail.feature.detail2.widget.";

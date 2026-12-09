@@ -34,8 +34,9 @@ final class RuntimeEvidence {
         Map.entry("hotboard_hidden","mine:chatroom-hotboard-hidden"),
         Map.entry("shortcut_hidden","mine:chatroom-shortcut-hidden"),
         Map.entry("native_view_hidden","mine:chatroom-native-view-hidden"));
-    record Snapshot(long version,long hostUpdate,long time,String epoch,List<CommonFeatureReport.Row> rows,Map<String,Long> chatroomTrace){
-        Snapshot(long version,long hostUpdate,long time,String epoch,List<CommonFeatureReport.Row> rows){this(version,hostUpdate,time,epoch,rows,Map.of());}
+    record Snapshot(long version,long hostUpdate,long time,String epoch,List<CommonFeatureReport.Row> rows,Map<String,Long> chatroomTrace,List<String> popupIds){
+        Snapshot(long version,long hostUpdate,long time,String epoch,List<CommonFeatureReport.Row> rows){this(version,hostUpdate,time,epoch,rows,Map.of(),List.of());}
+        Snapshot(long version,long hostUpdate,long time,String epoch,List<CommonFeatureReport.Row> rows,Map<String,Long> trace){this(version,hostUpdate,time,epoch,rows,trace,List.of());}
     }
     static Map<String,Long> parseTrace(String report){
         int start=report.lastIndexOf("\n[chatroom-trace]\n");
@@ -48,6 +49,15 @@ final class RuntimeEvidence {
             long n=Long.parseLong(parts[1]);if(n<=Integer.MAX_VALUE)trace.put(parts[0],n);
         }
         return Map.copyOf(trace);
+    }
+    static List<String> parsePopupIds(String report){
+        int start=report.lastIndexOf("\n[popup-ids]\n");if(start<0)return List.of();
+        Set<String> result=new LinkedHashSet<>();
+        for(String line:report.substring(start+"\n[popup-ids]\n".length()).split("\\R")){
+            if(result.size()>=48||line.startsWith("["))break;
+            if(ExtraCleanupCatalog.validPopupId(line))result.add(line);
+        }
+        return List.copyOf(result);
     }
     static File file(Context c){return new File(c.getFilesDir(),"feature-evidence-v1.json");}
     static Snapshot create(String report,long[] identity){
@@ -64,7 +74,7 @@ final class RuntimeEvidence {
         if(time<=0||time>System.currentTimeMillis()+300000)return null;
         List<CommonFeatureReport.Row> rows=CommonFeatureReport.parse(report,KEYS);
         if(rows.size()!=KEYS.size()||rows.stream().anyMatch(row->!STATES.contains(row.state())||!row.counters().keySet().containsAll(COUNTERS)))return null;
-        return new Snapshot(identity[0],identity[1],time,epoch,rows,parseTrace(report));
+        return new Snapshot(identity[0],identity[1],time,epoch,rows,parseTrace(report),parsePopupIds(report));
     }
     private static boolean validEpoch(String s){return s!=null&&(s.equals("initial")||s.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"));}
     static String encode(Snapshot value)throws JSONException{
@@ -76,7 +86,8 @@ final class RuntimeEvidence {
             rows.put(new JSONObject().put("key",row.key()).put("state",row.state()).put("counters",counts));
         }
         JSONObject trace=new JSONObject();for(var e:value.chatroomTrace().entrySet())if(CHATROOM_EVENTS.containsKey(e.getKey())&&e.getValue()>=0&&e.getValue()<=Integer.MAX_VALUE)trace.put(e.getKey(),e.getValue());
-        return out.put("rows",rows).put("chatroomTrace",trace).toString();
+        JSONArray ids=new JSONArray();for(String id:value.popupIds())if(ids.length()<48&&ExtraCleanupCatalog.validPopupId(id))ids.put(id);
+        return out.put("rows",rows).put("chatroomTrace",trace).put("popupIds",ids).toString();
     }
     static Snapshot decode(String raw,long[] identity)throws Exception{
         if(raw==null||raw.length()>LIMIT||raw.getBytes(StandardCharsets.UTF_8).length>LIMIT)throw new IOException("invalid evidence size");
@@ -98,7 +109,11 @@ final class RuntimeEvidence {
         if(rawTrace!=null)for(String key:CHATROOM_EVENTS.keySet())if(rawTrace.has(key)){
             long n=rawTrace.getLong(key);if(n<0||n>Integer.MAX_VALUE)throw new IOException("invalid trace count");trace.put(key,n);
         }
-        return new Snapshot(identity[0],identity[1],time,epoch,List.copyOf(rows),Map.copyOf(trace));
+        Set<String> ids=new LinkedHashSet<>();JSONArray popup=obj.optJSONArray("popupIds");
+        if(popup!=null){if(popup.length()>48)throw new IOException("too many popup ids");
+            for(int i=0;i<popup.length();i++){String id=popup.getString(i);if(!ExtraCleanupCatalog.validPopupId(id)||!ids.add(id))throw new IOException("invalid popup id");}
+        }
+        return new Snapshot(identity[0],identity[1],time,epoch,List.copyOf(rows),Map.copyOf(trace),List.copyOf(ids));
     }
     static Snapshot read(Context c)throws Exception{return decode(CommonAtomicText.read(file(c),LIMIT),ScanTransport.identity(c));}
     static void write(Context c,Snapshot snapshot)throws Exception{CommonAtomicText.write(file(c),encode(snapshot),LIMIT);}

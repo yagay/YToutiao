@@ -21,4 +21,11 @@ public class ExtraCleanupCatalogTest {
         assertNull(ExtraCleanupCatalog.popupRole(Object.class));
         assertNull(ExtraCleanupCatalog.modelRole(String.class));
     }
+    @Test public void onlyExactExplicitPopupIdsAreSelected(){
+        assertTrue(ExtraCleanupCatalog.popupSelected("holiday_campaign",Set.of("holiday_campaign")));
+        assertFalse(ExtraCleanupCatalog.popupSelected("holiday_campaign_2",Set.of("holiday_campaign")));
+        assertFalse(ExtraCleanupCatalog.popupSelected("https://example.com",Set.of("https://example.com")));
+        assertFalse(ExtraCleanupCatalog.popupSelected("holiday_campaign",Set.of()));
+        assertEquals(List.of("campaign_1","campaign_2"),RuntimeEvidence.parsePopupIds("report\n[popup-ids]\ncampaign_1\nhttps://example.com\ncampaign_2\ncampaign_1\n"));
+    }
 }

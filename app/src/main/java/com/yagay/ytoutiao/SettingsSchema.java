@@ -63,6 +63,10 @@ final class SettingsSchema {
         new Item("cards","feed_video_banner",Kind.TOGGLE,"短视频活动横幅"),
         new Item("cards","feed_ai_subscribe",Kind.TOGGLE,"AI 订阅推荐"),
         new Item("cards","feed_pic_guide",Kind.TOGGLE,"图文视频引导"),
+        new Item("homeCleanup","home_message_bubble",Kind.TOGGLE,"消息推广气泡"),
+        new Item("homeCleanup","home_lynx_popup",Kind.TOGGLE,"Lynx 运营弹窗（按组件 ID）"),
+        new Item("homeCleanup","home_popup_ids",Kind.INPUT,"每行一个已确认的运营弹窗组件 ID（诊断 ZIP 可查看）"),
+        new Item("mineCards","mine_empty_forums",Kind.TOGGLE,"空作品页论坛推广"),
         new Item("homeCleanup","home_promotion",Kind.TOGGLE,"首页推广图标"),
         new Item("homeCleanup","home_holiday",Kind.TOGGLE,"节日活动弹窗"),
         new Item("homeCleanup","home_tips",Kind.TOGGLE,"首页动态提示"),
@@ -238,7 +242,7 @@ final class SettingsSchema {
         new Item("channels","channels",Kind.RULE,"频道隐藏规则"),
         new Item("channels","channel_order",Kind.RULE,"频道排序规则")
     );
-    static final List<String> CLEANUP=List.of("feed_top_banner","feed_concern_banner","feed_hotboard","feed_topic_group","feed_microgame","feed_video_banner","feed_ai_subscribe","feed_pic_guide","home_promotion","home_holiday","home_tips","home_redtip","home_widget_guide","home_exit_guide","comment_survey","comment_banner","comment_related","comment_search_words","comment_ai","video_survey","video_mall_insert","video_related","video_slide_guide","search_guess","search_guide","search_feed_hint","mine_visitor_guide","feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_games","mine_work_search","mine_work_audio");
+    static final List<String> CLEANUP=List.of("home_message_bubble","home_lynx_popup","mine_empty_forums","feed_top_banner","feed_concern_banner","feed_hotboard","feed_topic_group","feed_microgame","feed_video_banner","feed_ai_subscribe","feed_pic_guide","home_promotion","home_holiday","home_tips","home_redtip","home_widget_guide","home_exit_guide","comment_survey","comment_banner","comment_related","comment_search_words","comment_ai","video_survey","video_mall_insert","video_related","video_slide_guide","search_guess","search_guide","search_feed_hint","mine_visitor_guide","feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_games","mine_work_search","mine_work_audio");
     static Map<String,List<String>> dependencies(){
         Map<String,List<String>> out=new LinkedHashMap<>();
         for(String key:Rules.AD_FLAGS)out.put(key,List.of("ads_master"));

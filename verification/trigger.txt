@@ -1,1 +1,1 @@
-0.22.6 — expanded native cleanup and diagnostic coverage
+0.22.6 — scoped popup queue, guess-search region, native profile promotion cleanup

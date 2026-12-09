@@ -817,6 +817,7 @@ public final class SettingsActivity extends Activity {
                     StringBuilder trace=new StringBuilder("Chatroom route-specific counters (not visible-effect proof)\n");
                     for(var e:new java.util.TreeMap<>(snapshot.chatroomTrace()).entrySet())trace.append(e.getKey()).append('=').append(e.getValue()).append('\n');
                     report.put("host/chatroom-trace.txt",snapshot.chatroomTrace().isEmpty()?"No route-specific trace in this snapshot.\n":trace.toString());
+                    report.put("host/popup-components.txt",snapshot.popupIds().isEmpty()?"No validated Lynx component IDs observed. Enable detailed diagnostics and reproduce.\n":String.join("\n",snapshot.popupIds())+"\n");
                     report.put("host/received-evidence.json",RuntimeEvidence.encode(snapshot));
                 }else cached="Received host evidence belongs to a different test epoch.\n";
             }catch(Exception|LinkageError e){cached+="Read status: "+e.getClass().getSimpleName()+"\n";}

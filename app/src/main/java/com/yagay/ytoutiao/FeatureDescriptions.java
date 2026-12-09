@@ -9,6 +9,9 @@ final class FeatureDescriptions {
         case "feed_video_banner" -> "按活动横幅原生模型过滤，不匹配活动名称。";
         case "feed_ai_subscribe" -> "过滤原生 AI 订阅标签卡片。";
         case "feed_pic_guide" -> "过滤原生图文视频引导卡片。";
+        case "home_message_bubble" -> "在官方互斥弹窗队列入队前拒绝专用消息推广气泡请求，不改正常消息、通知或弹窗调度器。";
+        case "home_lynx_popup" -> "仅拦截下方明确选定的 Lynx 组件 ID；空名单不会拦截。详细诊断记录已观察到的组件 ID，不记录 URL 或弹窗内容。";
+        case "mine_empty_forums" -> "隐藏空作品页的原生论坛推广标题及任务子容器，保留正常空作品状态。";
         case "home_promotion" -> "拦截专用推广图标展示入口。";
         case "home_holiday" -> "拦截原生节日活动弹窗资格及展示入口。";
         case "home_tips" -> "阻止首页原生运营提示展示；不拦截系统权限对话框。";
@@ -24,7 +27,7 @@ final class FeatureDescriptions {
         case "video_mall_insert" -> "在商城专用插入方法前阻止新增卡片。";
         case "video_related" -> "隐藏普通视频相关推荐并清空长视频专用推荐列表。";
         case "video_slide_guide" -> "清理原生滑动操作引导，不拦截手势本身。";
-        case "search_guess" -> "清理猜你想搜专用列表，不影响键入搜索联想。";
+        case "search_guess" -> "隐藏整个原生猜你想搜区域，不影响键入搜索联想。";
         case "search_guide" -> "清空原生 GuideSearchAdapter 的推荐词。";
         case "search_feed_hint" -> "隐藏原生搜索引导卡片根视图。";
         case "mine_visitor_guide" -> "按专用访客引导请求类型拒绝展示，不影响普通访客入口。";

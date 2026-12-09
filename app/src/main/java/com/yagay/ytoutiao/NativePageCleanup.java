@@ -141,7 +141,12 @@ final class NativePageCleanup {
                 if("mine_carousel".equals(card))observed.accept("mine_chatroom");
                 apply(card,v,valid);
             }
-            else if(owner(v,MineShortcutCleanup.COIN)){
+            else if(owner(v,MineShortcutCleanup.PREFIX+"WorksTabAuthorRightEmptyForumsView")){
+                fields(v,enabled.test("mine_empty_forums")?"mine_empty_forums":"mine_tasks",valid,"postTaskContainer");
+                fields(v,"mine_empty_forums",valid,"publishEmptyForumsTitle");
+            }else if(owner(v,MineShortcutCleanup.PREFIX+"MinePageTopContainerView")){
+                fields(v,"mine_tasks",valid,"postTaskContainer");
+            }else if(owner(v,MineShortcutCleanup.COIN)){
                 fields(v,"mine_coin",valid,"lynxRowContainer");
             }else if(selfProfile(v)){
                 fields(v,"mine_avatar",valid,"userAvatarContainer");
