@@ -22,6 +22,9 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private WeakReference<Activity> active=new WeakReference<>(null);
     private WeakReference<View> decor=new WeakReference<>(null);
     private boolean installed,queued,busy;
+    private int scanGeneration;
+    private WeakReference<View> pendingDraw=new WeakReference<>(null);
+    private final ViewTreeObserver.OnPreDrawListener preDraw=()->{drain();return true;};
     private int failures;
     private final ViewTreeObserver.OnGlobalLayoutListener layout=this::schedule;
     private record Owned(String key,int visibility,WeakReference<View> label,String text){}
@@ -53,11 +56,28 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     }
     private void detach(){
         View root=decor.get();if(root!=null&&root.getViewTreeObserver().isAlive())root.getViewTreeObserver().removeOnGlobalLayoutListener(layout);
-        restoreAll();seen.clear();active.clear();decor.clear();failures=0;
+        cancelScheduled();restoreAll();seen.clear();active.clear();decor.clear();failures=0;
+    }
+    private void cancelScheduled(){
+        queued=false;scanGeneration++;
+        View root=pendingDraw.get();pendingDraw.clear();
+        if(root!=null&&root.getViewTreeObserver().isAlive())root.getViewTreeObserver().removeOnPreDrawListener(preDraw);
     }
     private void schedule(){
-        if(queued||busy||failures>=3||decor.get()==null)return;queued=true;
-        main.postDelayed(()->{queued=false;if(busy||failures>=3)return;busy=true;try{scan();failures=0;}catch(RuntimeException|LinkageError e){event.accept("page-cleanup:error",e.getClass().getSimpleName());if(++failures>=3)restoreAll();}finally{busy=false;}},120);
+        View root=decor.get();if(queued||busy||failures>=3||root==null)return;
+        queued=true;int token=++scanGeneration;
+        // One-shot pre-draw pass after a native bind or layout change, not a per-frame hook.
+        if(root.getViewTreeObserver().isAlive()){
+            pendingDraw=new WeakReference<>(root);root.getViewTreeObserver().addOnPreDrawListener(preDraw);
+        }
+        main.postDelayed(()->{if(queued&&token==scanGeneration)drain();},120);
+    }
+    private void drain(){
+        if(!queued)return;cancelScheduled();
+        if(busy||failures>=3)return;
+        busy=true;try{scan();failures=0;}
+        catch(RuntimeException|LinkageError e){event.accept("page-cleanup:error",e.getClass().getSimpleName());if(++failures>=3)restoreAll();}
+        finally{busy=false;}
     }
     private static String label(View v){
         String text=v instanceof TextView t?PageCleanupRules.normalize(t.getText()):"";

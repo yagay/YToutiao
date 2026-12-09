@@ -1,0 +1,60 @@
+com.ss.android.article.news.activity.ArticleMainActivity doOnResume getCurrentTabId getMainTabList
+com.ss.android.mine.BaseSettingActivity onResume
+com.bytedance.article.feed.data.TTFeedViewModel onArticleListReceived
+com.bytedance.news.feedbiz.data.CommonFeedViewModel onArticleListReceived
+com.bytedance.smallvideo.feed.presenter.TiktokFeedPresenter b2
+com.bytedance.smallvideo.depend.feed.IFeedResponse getData
+com.bytedance.minepage.v2.fragment.MineTabFragment setFunctionData onViewCreated onResume onDestroyView updateHotBoardData initView onSetAsPrimaryPage
+com.bytedance.minepage.page.profile.NewProfileFragment setFunctionData onViewCreated onResume onDestroyView initView onSetAsPrimaryPage
+com.bytedance.minepage.page.profile.view.MineFunctionBlockView setData onMineTabEnter
+com.bytedance.minepage.page.profile.view.MineCoinAndFunctionBlockView setFunctionData onMineTabEnter setCoinData bindLynxData shouldHideCoinRow
+com.bytedance.minepage.page.profile.view.MineHotBoardBlockView setData
+com.bytedance.minepage.page.profile.view.MineMallContainerView setData setEcomAreaData
+com.bytedance.minepage.page.profile.view.MinePageMallLoopDisplayView setData
+com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView bindContainerData showContainer
+com.bytedance.minepage.page.profile.view.MinePageLuckyCatContainerView updateData
+com.bytedance.minepage.page.profile.view.MinePageBannerView setData updateBanner
+com.bytedance.minepage.page.profile.view.operation.MinePageAutoBanner setData
+com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView setData
+com.bytedance.minepage.page.profile.view.MineAiContainerView setData showAiContainerView
+com.bytedance.minepage.page.profile.view.AudioProfileCardView setData
+com.bytedance.minepage.page.profile.view.MinePageLiveView setData
+com.bytedance.minepage.v2.brand_ad.MineTabTopBrandAdView bindView onVisible expandWithAnim
+com.bytedance.minepage.page.profile.view.MinePageTopContainerView setPlayletAlbumBanner
+com.bytedance.minepage.page.profile.view.MinePageProfileBlockView setProfileData
+com.bytedance.minepage.page.profile.view.MinePageTopBar setData
+com.bytedance.minepage.page.profile.view.MinePageTopBarWrapper setData
+com.ss.android.article.news.activity.components.TTMASplashTopViewComponent tryShowSplashTopView
+com.ss.android.detail.feature.detail2.ad.view.DetailAdLayout bindDetailAd controlVisibility
+com.bytedance.ugc.article.detail.kmp.impl.ad.ArticleDetailAdLayoutKmpWrapper innerBindAdInfo
+com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout innerBindAdInfo
+com.android.bytedance.respaces.ad.search_word.SearchWordAdServiceImpl cacheSearchWordInfo
+com.bytedance.news.ad.shortvideo.services.ShortVideoAdServiceImpl constructShortVideoAd
+com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer updateTabs getTabItem
+com.ss.android.article.base.feature.main.service.CategoryManagerService filterInValidCategory
+com.ss.android.detail.feature.detail2.widget.RelatedNewsView bindArticleInfo
+com.ss.android.detail.feature.detail2.widget.RelatedImageNewsView bindArticleInfo
+com.ss.android.video.impl.detail.ad.RelatedADView bindItem bindAdInfo prepareShow
+com.ss.android.video.impl.detail.live.RelatedLiveView bindItem
+com.android.bytedance.search.hostapi.SearchWebView loadUrl onDraw onDetachedFromWindow getForbidSysMenuByJs
+com.android.bytedance.search.webview.DedicatedSearchWebView loadUrl onDraw onDetachedFromWindow getForbidSysMenuByJs
+com.ss.android.detail.feature.detail2.container.base.BaseDetailWebViewContainer onDomReady onRenderFinish
+com.ss.android.detail.feature.detail2.container.base.BaseDetailWebViewContainerV1 onDomReady onRenderFinish
+com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainer onRenderFinish
+com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainerV1 onRenderFinish
+com.ss.android.detail.feature.detail2.fragmentx.container.ArticleWebViewContainerX onDomReady onRenderFinish
+com.toutiao.kmp.article.detail.container.page.wap.WAPNestedScrollContainer loadUrl onAttachedToWindow
+com.toutiao.kmp.article.detail.container.page.wap.ObservableWebView onScrollChanged
+com.bytedance.components.comment.service.richtextview.CommentTextViewManager setCommentItem setReplyItem setReplyToReplyItem setUpdateItem
+com.bytedance.components.comment.slices.baseslices.BaseContentSlice onReset
+com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl initTextViewSelectAbility
+com.bytedance.video.shortvideo.ShortVideoSettingsManager isFeedAdEnablePlayInCell isSearchFeedAutoPlayEnable isVideoSpeedPlayEnable isImmerseVideoSpeedPlayEnable isProgressGesture4HalfScreenDisable getAllPageWindowPlayerEnable isPauseVideoWhenBackgroundEnable isBackgroundPlayEnabled isAutoPlayNext
+com.bytedance.meta.setting.MetaLayerSettingsManager getMakeMediaSessionConnectToSystem
+com.ss.android.video.impl.windowplayer.WindowPlayDependImpl showWindowPlayerWhenMainActivityBack
+com.ss.android.video.business.depend.VideoWindowPlayerDependImpl checkWindowPlayPermission
+com.ss.android.videoshop.controller.VideoController onPrepared release setPlaybackParams
+com.bytedance.video.shortvideo.setting.ShortVideoLocalSettings$$Impl isBackgroundPlayByUser
+com.android.bytedance.player.background.mediasession.MediaSessionManager registerVideo registerSeriesVideo registerSingleVideo
+com.ss.android.video.service.BackgroundPlayServiceImpl isBackgroundPlayNow onSwitchChange
+com.ixigua.feature.video.player.background.BackgroundPlayController onAppBackground onAppForeground onContinueInBackground onPauseInBackground onCancelBackgroundPlay
+com.android.bytedance.player.background.MetaBackgroundPlayImpl onAudioFocusGain onAudioFocusLoss

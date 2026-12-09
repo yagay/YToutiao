@@ -109,8 +109,8 @@ final class NativePageCleanup {
         Owned o=owned.get(v);
         if(o!=null&&!o.key().equals(key))return;
         valid.add(v);
-        if(v.getVisibility()==View.VISIBLE){
-            if(o==null)owned.put(v,new Owned(key,View.VISIBLE));
+        if(v.getVisibility()!=View.GONE){
+            if(o==null)owned.put(v,new Owned(key,v.getVisibility()));
             v.setVisibility(View.GONE);event.accept(key+":hidden","APK-native view");
         }
     }
@@ -147,7 +147,12 @@ final class NativePageCleanup {
                 fields(v,"mine_share_profile",valid,"shareBtn");
                 fields(v,"mine_scan",valid,"scanBtn");
                 fields(v,"mine_privacy_icon",valid,"privacyBtn");
-                // Combined scan/add-friend button is not identified by field name alone.
+                fields(v,"mine_coin",valid,"coinEntranceContainer");
+                Object combined=field(v,"scanOrAddFriendBtn");
+                if(combined instanceof View button&&descendant(button,v)){
+                    String role=PageCleanupRules.mine(PageCleanupRules.normalize(button.getContentDescription()));
+                    if("mine_scan".equals(role)||"mine_add_friend".equals(role))apply(role,button,valid);
+                }
             }
         }
         finish(valid);

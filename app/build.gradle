@@ -8,8 +8,8 @@ android {
         applicationId 'com.yagay.ytoutiao'
         minSdk 31
         targetSdk 37
-        versionCode 24
-        versionName '0.21.1-mine-fix'
+        versionCode 25
+        versionName '0.22.0-apk-native'
         ndk { abiFilters 'arm64-v8a' }
     }
     sourceSets { main {

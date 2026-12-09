@@ -6,7 +6,9 @@ final class DiagnosticCatalog {
     static List<String> features(String route){
         if(route.equals("mine:shortcut-hot-board")||route.equals("mine:shortcut-hot-scope"))return List.of("mine_chatroom");
         if(route.startsWith("mine:shortcut-section:")||route.startsWith("mine:shortcut-enter:")||route.equals("mine:shortcut-coin-refresh"))return List.copyOf(MineShortcutRules.KEYS);
-        if(route.equals("scan:context")||route.equals("scan:settings-context")||route.startsWith("mine:scope:")||route.startsWith("mine:view-created:")||route.startsWith("mine:resume:")||route.startsWith("mine:destroy:")||route.equals("mine:profile-bind")||route.startsWith("mine:bar-bind:")){List<String> keys=new ArrayList<>(PageCleanupRules.MINE_KEYS);keys.addAll(PageCleanupRules.SETTINGS_KEYS);return keys;}
+        if(route.equals("scan:settings-context"))return PageCleanupRules.SETTINGS_KEYS;
+        if(route.startsWith("mine:scope:")||route.startsWith("mine:view-created:")||route.startsWith("mine:resume:")||route.startsWith("mine:destroy:")||route.equals("mine:profile-bind")||route.startsWith("mine:bar-bind:"))return PageCleanupRules.MINE_KEYS;
+        if(route.equals("scan:context")){List<String> keys=new ArrayList<>(PageCleanupRules.MINE_KEYS);keys.addAll(PageCleanupRules.SETTINGS_KEYS);return keys;}
         if(route.startsWith("feed:")||route.startsWith("video:response:")||route.equals("video:feed-scope"))return FEED;
         if(route.startsWith("settings_")||route.startsWith("mine_")||route.startsWith("article_related:")||route.startsWith("video_related_"))return List.of(route.split(":",2)[0]);
         if(route.startsWith("detail:"))return List.of("article_ads");

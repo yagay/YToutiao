@@ -359,13 +359,14 @@ public final class ToutiaoHook extends XposedModule {
         mineShortcuts.markFragment(fragment);
         if(MineShortcutCleanup.confirmedMineFragment(fragment))pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
     }
-    private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event);
+    private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private void installMineFunctionAdapter(){
         String fragment=MineShortcutCleanup.FRAGMENT;
         for(String owner:List.of(fragment,MineShortcutCleanup.PROFILE_FRAGMENT)){
             register("mine:scope:"+owner,new Spec(owner,"setFunctionData",void.class,MineShortcutCleanup.MINE_BEAN,"boolean","boolean","boolean"),
                 c->{markMineFragment(c.getThisObject());return null;},(c,r)->{markMineFragment(c.getThisObject());return r;});
             register("mine:view-created:"+owner,new Spec(owner,"onViewCreated",void.class,"android.view.View","android.os.Bundle"),null,(c,r)->{markMineFragment(c.getThisObject());return r;});
+            for(String callback:List.of("initView","onSetAsPrimaryPage"))register("mine:scope:"+owner+"#"+callback,new Spec(owner,callback,void.class),null,(c,r)->{markMineFragment(c.getThisObject());return r;});
             register("mine:resume:"+owner,new Spec(owner,"onResume",void.class),null,(c,r)->{markMineFragment(c.getThisObject());mineShortcuts.refresh();return r;});
             register("mine:destroy:"+owner,new Spec(owner,"onDestroyView",void.class),c->{Object f=c.getThisObject();pageCleanup.forgetMineRoot(MineShortcutCleanup.fragmentRoot(f));mineShortcuts.forgetFragment(f);return null;},null);
         }
@@ -383,8 +384,9 @@ public final class ToutiaoHook extends XposedModule {
         for(String owner:List.of(MineShortcutCleanup.BLOCK,MineShortcutCleanup.COIN)){
             register("mine:shortcut-enter:"+owner,new Spec(owner,"onMineTabEnter",void.class),null,(c,r)->{mineShortcuts.refresh();return r;});
         }
+        register("mine_coin:native-gate",new Spec(MineShortcutCleanup.COIN,"shouldHideCoinRow",boolean.class,"java.lang.String","java.lang.String"),null,(c,r)->mineShortcuts.coinGate(c.getThisObject(),r));
         register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
-            null,(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
+            c->{mineShortcuts.rememberCoin(c.getThisObject(),c.getArg(0),c.getArg(1));return null;},(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),c->{if(c.getThisObject() instanceof View v)nativeVisibility.beforeBind(v);return null;},(c,r)->{

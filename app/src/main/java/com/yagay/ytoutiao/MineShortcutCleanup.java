@@ -21,9 +21,12 @@ final class MineShortcutCleanup {
     private final Map<View,Binding> bindings=new WeakHashMap<>();
     private final Map<View,Integer> owned=new WeakHashMap<>();
     private final Map<Object,HotBinding> hotBindings=new WeakHashMap<>();
+    private final Map<View,CoinBinding> coinBindings=new WeakHashMap<>();
+    private record CoinBinding(String first,String second,boolean hidden){}
+    private final Supplier<DynamicHookResolver> resolver;
     private record HotBinding(Object original,boolean enabled){}
     private record Binding(Object original,boolean argument,Set<String> selection,Map<String,Integer> removed,boolean allRemoved,boolean hideRow){}
-    MineShortcutCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){this.enabled=enabled;this.observed=observed;this.event=event;}
+    MineShortcutCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,Supplier<DynamicHookResolver> resolver){this.enabled=enabled;this.observed=observed;this.event=event;this.resolver=resolver;}
     private static boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
     private static boolean coin(View v){return NativePageCleanup.owner(v,COIN);}
     private boolean scoped(View v){return Boolean.TRUE.equals(mineOwners.get(v));}
@@ -37,7 +40,7 @@ final class MineShortcutCleanup {
     }
     static View fragmentRoot(Object fragment){try{Object view=fragment.getClass().getMethod("getView").invoke(fragment);return view instanceof View v?v:null;}catch(Exception|LinkageError e){return null;}}
     void forgetFragment(Object fragment){
-        View root=fragmentRoot(fragment);if(root!=null){for(View v:new ArrayList<>(mineOwners.keySet()))if(v!=null&&descendant(v,root)){restoreOwned(v);mineOwners.remove(v);bindings.remove(v);}}
+        View root=fragmentRoot(fragment);if(root!=null){for(View v:new ArrayList<>(mineOwners.keySet()))if(v!=null&&descendant(v,root)){restoreOwned(v);mineOwners.remove(v);bindings.remove(v);coinBindings.remove(v);}}
         hotBindings.remove(fragment);
     }
     // MineTabFragment is the verified V2 path. Resolve wrapper views by their unique typed field, not X.* names.
@@ -128,6 +131,24 @@ final class MineShortcutCleanup {
         event.accept("mine_chatroom:hidden","native hot-board visibility result");
         return false;
     }
+    void rememberCoin(Object target,Object first,Object second){
+        if(!main()||!(target instanceof View v)||!scoped(v)||!coin(v))return;
+        if(first!=null&&!(first instanceof String)||second!=null&&!(second instanceof String))return;
+        coinBindings.put(v,new CoinBinding((String)first,(String)second,enabled.test("mine_coin")));
+    }
+    Object coinGate(Object target,Object result){
+        if(!main()||!(target instanceof View v)||!scoped(v)||!coin(v)||!Boolean.FALSE.equals(result))return result;
+        observed.accept("mine_coin");
+        if(!enabled.test("mine_coin"))return result;
+        event.accept("mine_coin:hidden","native shouldHideCoinRow result");
+        return true;
+    }
+    private Method resolved(String owner,String name,Class<?> result,String...params)throws ReflectiveOperationException{
+        DynamicHookResolver r=resolver.get();
+        if(r==null)throw new NoSuchMethodException(owner+"#"+name);
+        Method m=r.resolve(new DynamicHookResolver.Contract(owner,name,result,params),false,false);
+        m.setAccessible(true);return m;
+    }
     private void restoreOne(View v){
         Integer prior=owned.remove(v);if(prior!=null&&v.getVisibility()==View.GONE)v.setVisibility(prior);
     }
@@ -139,6 +160,12 @@ final class MineShortcutCleanup {
     void refresh(){
         if(!main())return;
         Set<String> selected=selection();
+        for(var entry:new ArrayList<>(coinBindings.entrySet())){
+            View v=entry.getKey();CoinBinding b=entry.getValue();
+            if(v==null||!v.isAttachedToWindow()||!scoped(v)||b.hidden()==enabled.test("mine_coin"))continue;
+            try{resolved(COIN,"setCoinData",void.class,"java.lang.String","java.lang.String").invoke(v,b.first(),b.second());}
+            catch(Exception|LinkageError e){event.accept("mine:coin-refresh-error",e.getClass().getSimpleName());}
+        }
         for(var entry:new ArrayList<>(bindings.entrySet())){
             View v=entry.getKey();Binding b=entry.getValue();
             if(v==null||!v.isAttachedToWindow()||!scoped(v))continue;
@@ -146,10 +173,7 @@ final class MineShortcutCleanup {
             // Rebind the last original unfiltered section through the same verified native entry.
             try{
                 String name=coin(v)?"setFunctionData":"setData";
-                Class<?> owner=v.getClass();Method m=null;
-                for(Class<?> c=owner;c!=null&&m==null;c=c.getSuperclass())try{m=c.getDeclaredMethod(name,b.original().getClass(),boolean.class);}catch(NoSuchMethodException ignored){}
-                if(m==null||m.getReturnType()!=void.class)continue;
-                m.setAccessible(true);m.invoke(v,b.original(),b.argument());
+                resolved(coin(v)?COIN:BLOCK,name,void.class,BEAN,"boolean").invoke(v,b.original(),b.argument());
             }catch(Exception|LinkageError e){event.accept("mine:shortcut-refresh-error",e.getClass().getSimpleName());}
         }
         for(var entry:new ArrayList<>(hotBindings.entrySet())){
@@ -158,9 +182,7 @@ final class MineShortcutCleanup {
             try{
                 Object root=fragment.getClass().getMethod("getView").invoke(fragment);
                 if(!(root instanceof View v)||!v.isAttachedToWindow())continue;
-                Method m=fragment.getClass().getDeclaredMethod("updateHotBoardData",b.original().getClass());
-                if(m.getReturnType()!=void.class)continue;
-                m.setAccessible(true);m.invoke(fragment,b.original());
+                resolved(FRAGMENT,"updateHotBoardData",void.class,MINE_BEAN).invoke(fragment,b.original());
             }catch(Exception|LinkageError e){event.accept("mine:hotboard-refresh-error",e.getClass().getSimpleName());}
         }
     }
