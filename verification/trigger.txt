@@ -1,1 +1,1 @@
-0.22.0 — current APK native contracts and complete diagnostics verification
+0.22.0 — synchronize native resource-entry regression test with dynamic lookup
