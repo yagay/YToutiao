@@ -25,8 +25,14 @@ public final class SettingsActivity extends Activity {
     private SharedPreferences appearance;
     private boolean restoringSettings;
     private boolean appearancePending;
-    private boolean checkingUpdate;
-    private String moduleVersion="0.19.0-dynamic";
+    private com.yagay.xhongguo.ui.CommonModuleUpdater updater;
+    private com.yagay.xhongguo.ui.CommonModuleUpdater updater(){
+        if(updater==null)updater=new com.yagay.xhongguo.ui.CommonModuleUpdater(this,"yagay/YToutiao","YToutiao-release.apk","latest.json",()->theme,()->{
+            if(catalog!=null&&!isFinishing()&&!isDestroyed())catalog.updateDashboardUpdate(updater.statusText());
+        });
+        return updater;
+    }
+    private String moduleVersion="0.20.0-home";
     private CommonSettingsRow rootRow;
     private TextView evidenceSummary;
     private boolean evidenceReading,evidencePending,evidenceOpenPending,observingEvidence;
@@ -49,7 +55,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleShortcut(intent);}
     @Override protected void onResume(){
         super.onResume();resumed=true;connectionRetries=0;ToutiaoApp.observe(connectionObserver);onConnectionChanged();
-        listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);
+        listenPreferences();refreshExternal();readScan(false,null);refreshNotification(false);observeEvidence();readRuntimeEvidence(false);updater().checkAutomatic();
     }
     private Map<String,Object> readSettings(SharedPreferences source){
         Map<String,Object> values=new LinkedHashMap<>();
@@ -77,7 +83,7 @@ public final class SettingsActivity extends Activity {
             catalog.updateDashboardStatus("今日头条","等待 LSPosed 连接",false,false);
             if(ToutiaoApp.service!=null&&!catalog.isSaving()){
                 if(catalog.hasUnsavedChanges()){
-                    if(connectionNote!=null)connectionNote.setText("连接已恢复，但有未保存修改。点击刷新连接，确认重新读取已保存配置。");
+                    if(connectionNote!=null)connectionNote.setText("连接已恢复，但有未保存修改。点击首页右上角刷新，确认重新读取已保存配置。");
                     return;
                 }
                 int route=catalog.currentRoute();String page=catalog.currentPage();
@@ -129,14 +135,15 @@ public final class SettingsActivity extends Activity {
         catalog.defaultFavorites(List.of("ads_master","feed_ads","tabs_enabled","read_select","diagnostics"));
         catalog.cleanupKeys(SettingsSchema.CLEANUP);
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
-        String installed="未安装或无法读取";
-        try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";}catch(Exception ignored){}
-        moduleVersion="0.19.0-dynamic";
+        String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
+        try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
+        moduleVersion="0.20.0-home";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
-        catalog.dashboardHome("Y头条","模块 "+moduleVersion,icon,
-            prefs==null?"等待 LSPosed 连接":"Hook 待验证",prefs!=null,"今日头条",installed.startsWith("17.6.9 (")?"候选适配版本 · 仍需验证":"当前版本待验证",
-            this::openHost,this::restartHost,this::exportZip,this::refreshConnection);
+        catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
+            prefs==null?"等待 LSPosed 连接":"Hook 待验证",prefs!=null,
+            new com.yagay.xhongguo.ui.CommonCatalogHost.DashboardClient("今日头条",ScanTransport.HOST,hostInstalled,installed,referenceMatch?"APK 静态分析参考版本 · 实际效果待验证":"其他版本 · 动态适配待验证"),
+            "17.6.9 · APK 静态分析参考，真机效果待验证",this::openHost,this::restartHost,this::exportZip,this::refreshHome,this::checkModuleUpdate,updater().statusText());
         connectionNote=theme.pageSummary(confirmedValues.isEmpty()?"LSPosed 尚未连接。以下功能可浏览，显示默认值，不代表已保存配置。":"LSPosed 尚未连接。以下功能显示本次打开期间最近读取的配置，只读。");
         root.addView(connectionNote);connectionNote.setVisibility(prefs==null?View.VISIBLE:View.GONE);
         SettingsSchema.validate();
@@ -340,29 +347,12 @@ public final class SettingsActivity extends Activity {
         int route=catalog==null?0:catalog.currentRoute();String page=catalog==null?null:catalog.currentPage();
         render();if(route==1&&page!=null)catalog.openCategory(page);else catalog.select(route);
     }
-    private void checkModuleUpdate(){
-        if(checkingUpdate)return;checkingUpdate=true;
-        Toast.makeText(this,"正在检查公开发布版本…",Toast.LENGTH_SHORT).show();
-        String current=moduleVersion;
-        new Thread(()->{
-            var result=com.yagay.common.CommonReleaseCheck.check("yagay/YToutiao",current);
-            runOnUiThread(()->{
-                checkingUpdate=false;if(isDestroyed()||isFinishing())return;
-                String message=switch(result.getStatus()){
-                    case AVAILABLE->"发现正式发布版本 "+result.getTag()+"。当前 "+current+"。";
-                    case CURRENT->"未发现版本号更新的正式发布。当前 "+current+"，发布 "+result.getTag()+"。";
-                    case NO_RELEASE->"未查询到公开正式 Release；不会将 Debug 构建当作更新。";
-                    case UNKNOWN_VERSION->"发布标签与当前版本无法可靠比较。发布 "+result.getTag()+"。";
-                    case FAILED->"查询失败，请检查网络或打开发布页面。";
-                };
-                var builder=new android.app.AlertDialog.Builder(theme.dialogContext()).setTitle("模块更新").setMessage(message+"\n仅查询版本信息，不自动下载或安装。")
-                    .setNegativeButton("关闭",null).setPositiveButton("查看发布页面",(dialog,w)->{
-                        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/yagay/YToutiao/releases")));}catch(Exception ignored){Toast.makeText(this,"无法打开发布页面",Toast.LENGTH_SHORT).show();}
-                    });
-                com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(builder,theme);
-            });
-        },"YToutiao-update").start();
+    private void refreshHome(){
+        refreshConnection();
+        readRuntimeEvidence(false);
+        updater().checkAutomatic();
     }
+    private void checkModuleUpdate(){updater().checkInteractive();}
     private void refreshAppearance(){
         if(catalog!=null){
             catalog.flushDraft();
@@ -762,7 +752,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.19.0-dynamic\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.20.0-home\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;
