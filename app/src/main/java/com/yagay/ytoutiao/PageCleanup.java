@@ -18,6 +18,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<View,Owned> owned=new WeakHashMap<>();
     private final Map<View,String> seen=new WeakHashMap<>();
+    private final Map<View,Boolean> mineRoots=new WeakHashMap<>();
     private WeakReference<Activity> active=new WeakReference<>(null);
     private WeakReference<View> decor=new WeakReference<>(null);
     private boolean installed,queued,busy;
@@ -31,11 +32,22 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         if(!installed){a.getApplication().registerActivityLifecycleCallbacks(this);installed=true;}
         if(active.get()!=a)activate(a);
     }
+    void mineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.put(root,true);schedule();}}
+    void forgetMineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.remove(root);schedule();}}
+    private static boolean within(View child,View ancestor){for(View v=child;v!=null;v=v.getParent() instanceof View p?p:null)if(v==ancestor)return true;return false;}
+    private View confirmedMineRoot(View decor){
+        View chosen=null;android.graphics.Rect visible=new android.graphics.Rect();
+        for(View v:new ArrayList<>(mineRoots.keySet()))if(v!=null&&v.isAttachedToWindow()&&v.isShown()&&within(v,decor)&&v.getGlobalVisibleRect(visible)&&!visible.isEmpty()){
+            if(chosen!=null&&!within(v,chosen)&&!within(chosen,v))return null;
+            if(chosen==null||within(chosen,v))chosen=v;
+        }
+        return chosen;
+    }
     void refresh(){if(Looper.myLooper()!=Looper.getMainLooper()){main.post(this::refresh);return;}failures=0;restoreDisabled();schedule();}
     private void activate(Activity a){
         detach();if(a==null||a.isFinishing())return;
         String name=a.getClass().getName();
-        if(!name.equals(MAIN)&&!name.toLowerCase(Locale.ROOT).contains("setting")&&!NativePageCleanup.owner(a,NativePageCleanup.SETTINGS))return;
+        if(!NativePageCleanup.owner(a,MAIN)&&!NativePageCleanup.owner(a,NativePageCleanup.SETTINGS))return;
         View root=a.getWindow().getDecorView();active=new WeakReference<>(a);decor=new WeakReference<>(root);
         root.getViewTreeObserver().addOnGlobalLayoutListener(layout);schedule();
     }
@@ -65,24 +77,20 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         restoreDisabled();
         Set<String> custom=new HashSet<>();for(String line:Rules.lines(value.apply("settings_custom_labels")))if(custom.size()<60&&line.length()<=48)custom.add(line);
         if(nativePage.settings(a,root,custom)){owned.forEach(PageCleanup::restore);owned.clear();return;}
-        List<View> nodes=collect(root);boolean mine=MAIN.equals(a.getClass().getName());
-        Set<String> markers=new HashSet<>();boolean nativeAnchor=false,nativeSelf=false,title=false;int settingHits=0;
-        for(View v:nodes){
-            String t=label(v);
-            if(NativePageCleanup.selfProfile(v)||NativePageCleanup.selfBar(v))nativeSelf=true;
-            if(PageCleanupRules.MINE_MARKERS.contains(t))markers.add(t);
-            if(v.getClass().getName().equals("com.bytedance.minepage.page.profile.view.MinePageTopContainerView"))nativeAnchor=true;
-            if(PageCleanupRules.SETTING_TITLES.contains(t))title=true;
-            if(PageCleanupRules.settings(t,Set.of())!=null)settingHits++;
-        }
-        if(mine?!(nativeSelf||(nativeAnchor&&markers.size()>=2)):!(title&&settingHits>=2)){restoreAll();return;}
-        if(mine)nativePage.mine(nodes);else nativePage.restoreAll();
+        // Settings never fall through to generic Activity-name or clickable-label guesses.
+        if(NativePageCleanup.owner(a,NativePageCleanup.SETTINGS)){restoreAll();return;}
+        View scoped=confirmedMineRoot(root);
+        if(scoped==null){restoreAll();return;}
+        root=scoped;List<View> nodes=collect(root);boolean mine=true;
+        nativePage.mine(nodes);
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
             String t=label(v);if(t.isEmpty()||t.length()>64)continue;
             String key=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,custom);
             if(key==null)continue;
-            if(mine&&!insideMine(v,root))continue;
+            // Shortcuts are handled by their verified native model and not a second owner.
+            if(MineShortcutRules.KEYS.contains(key))continue;
+            if(!insideMine(v,root))continue;
             if(nativePage.ownsAncestor(v))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
             View already=ownedTarget(v,key,t);

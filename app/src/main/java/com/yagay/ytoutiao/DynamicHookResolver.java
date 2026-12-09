@@ -12,21 +12,24 @@ import java.util.function.BiConsumer;
 final class DynamicHookResolver {
     record Contract(String owner,String name,Class<?> result,String[] params){
         String key(){return owner+"#"+name+":"+result.getName()+Arrays.toString(params);}
+        // Wildcard slots represent the verified obfuscated reference roles in the current APK,
+        // never a saved X.* class name. All other parameters and return type remain exact.
+        static final String HOST_REF="@host-ref";
+        boolean hasReferenceSlot(){return Arrays.asList(params).contains(HOST_REF);}
         boolean exactShape(Method m){
-            return base(m)&&Arrays.equals(params,Arrays.stream(m.getParameterTypes()).map(Class::getName).toArray(String[]::new));
-        }
-        boolean base(Method m){
-            return m!=null&&m.getDeclaringClass().getName().equals(owner)&&m.getReturnType()==result&&!Modifier.isAbstract(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()&&m.getParameterCount()==params.length;
-        }
-        boolean namedShape(Method m){
-            if(!base(m)||!name.equals(m.getName()))return false;
-            boolean stable=Arrays.stream(params).anyMatch(p->!p.startsWith("X."));
+            if(!base(m))return false;
             Class<?>[] types=m.getParameterTypes();
-            for(int i=0;i<types.length;i++)if(!params[i].equals(types[i].getName())){
-                if(owner.startsWith("X.")||!stable||!params[i].startsWith("X.")||types[i].isPrimitive()||types[i].isArray()||!types[i].getName().startsWith("X."))return false;
+            for(int i=0;i<types.length;i++){
+                if(HOST_REF.equals(params[i])){
+                    if(types[i].isPrimitive()||types[i].isArray()||!types[i].getName().startsWith("X."))return false;
+                }else if(!params[i].equals(types[i].getName()))return false;
             }
             return true;
         }
+        boolean base(Method m){
+            return m!=null&&m.getDeclaringClass().getName().equals(owner)&&m.getReturnType()==result&&!Modifier.isAbstract(m.getModifiers())&&!Modifier.isStatic(m.getModifiers())&&!m.isBridge()&&!m.isSynthetic()&&m.getParameterCount()==params.length;
+        }
+        boolean namedShape(Method m){return exactShape(m)&&name.equals(m.getName());}
     }
     record Policy(boolean uniqueShape,List<String> markers){}
     record CallAnchor(String descriptor,DexRoleFields.Role field){}
@@ -49,7 +52,6 @@ final class DynamicHookResolver {
         if(c.owner().equals(MANAGER)&&c.result()==boolean.class&&c.params().length==0)return GATES.get(c.name());
         if(c.owner().equals("com.bytedance.meta.setting.MetaLayerSettingsManager")&&c.name().equals("getMakeMediaSessionConnectToSystem"))return new CallAnchor("Lcom/ss/android/metaplayer/settings/MetaNormalLayerSettings;->getMakeMediaSessionConnectToSystem()Z",null);
         if(c.owner().equals(MINE+"MineCoinAndFunctionBlockView")&&c.name().equals("setFunctionData"))return new CallAnchor("Lcom/bytedance/minepage/page/profile/view/MineCoinAndFunctionBlockView;->bindFunctionItems()V",null);
-        if(c.owner().equals(MINE+"MinePageFunctionAdapter")&&c.name().equals("setData"))return new CallAnchor("Landroidx/recyclerview/widget/RecyclerView$Adapter;->notifyDataSetChanged()V",null);
         return null;
     }
     private static final String FEED_A="com.bytedance.article.feed.data.TTFeedViewModel";
@@ -66,9 +68,8 @@ final class DynamicHookResolver {
         if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("release"))return new Policy(false,List.of("releaseEngineEnabled:","Release Vid:"));
         if(o.equals("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl")&&n.equals("initTextViewSelectAbility"))return new Policy(false,List.of("config","textView","context"));
         if(o.equals(COMMENTS)&&Set.of("setCommentItem","setReplyItem","setReplyToReplyItem","setUpdateItem").contains(n))return new Policy(true,List.of());
-        if(o.equals(MINE+"MinePageFunctionAdapter")&&n.equals("setData"))return new Policy(false,List.of());
         if(o.equals(MINE+"MineFunctionBlockView")&&n.equals("setData"))return new Policy(true,List.of());
-        if(o.equals(MINE+"MineCoinAndFunctionBlockView")&&n.equals("setFunctionData"))return new Policy(false,List.of("bean"));
+        if(o.equals(MINE+"MineCoinAndFunctionBlockView")&&n.equals("setFunctionData"))return new Policy(false,List.of());
         if(o.equals("com.bytedance.minepage.v2.fragment.MineTabFragment")&&n.equals("setFunctionData"))return new Policy(false,List.of("mineBean","fusion_my_tabs"));
         if(o.equals(MINE+"MineHotBoardBlockView")&&n.equals("setData"))return new Policy(false,List.of("bean","热点推荐"));
         if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("setPlaybackParams")&&c.result()==void.class&&Arrays.equals(c.params(),new String[]{"com.ss.ttm.player.PlaybackParams"}))return new Policy(true,List.of());
@@ -114,7 +115,7 @@ final class DynamicHookResolver {
     }
     private Method restore(Contract c){
         Method m=memory.get(c.key());if(m!=null)return m;
-        String raw=disk.get("dynamic:v2:"+c.key());if(raw==null)return null;
+        String raw=disk.get("dynamic:v3:"+c.key());if(raw==null)return null;
         try{
             Class<?> type=Class.forName(c.owner(),false,loader);
             for(Method candidate:type.getDeclaredMethods())if(signature(candidate).equals(raw)&&cachedValid(c,candidate))return candidate;
@@ -126,10 +127,24 @@ final class DynamicHookResolver {
         Policy policy=policy(c);CallAnchor anchor=callAnchor(c);if(policy.markers().isEmpty()&&anchor==null)throw new NoSuchMethodException(c.key());
         List<Method> matches;
         try{
-            MethodMatcher matcher=MethodMatcher.create().declaredClass(c.owner()).returnType(c.result().getName()).paramTypes(c.params());
-            if(!policy.markers().isEmpty())matcher.usingStrings(policy.markers().toArray(String[]::new));
-            if(anchor!=null){matcher.addInvoke(anchor.descriptor());if(anchor.field()!=null)matcher.addUsingField(fieldRole(anchor.field(),force));}
-            matches=DexQueries.find(info,loader,matcher,m->c.exactShape(m)&&!Modifier.isStatic(m.getModifiers()));
+            // Resolve wildcard parameter types from THIS loaded APK before constructing DEX queries.
+            // An ambiguous or overlarge candidate set is not a contract.
+            Set<List<String>> signatures=new LinkedHashSet<>();
+            if(c.hasReferenceSlot()){
+                Class<?> owner=Class.forName(c.owner(),false,loader);
+                for(Method candidate:owner.getDeclaredMethods())if(c.exactShape(candidate)){
+                    signatures.add(Arrays.stream(candidate.getParameterTypes()).map(Class::getName).toList());
+                    if(signatures.size()>24)throw new NoSuchMethodException("too many reference shapes");
+                }
+            }else signatures.add(Arrays.asList(c.params()));
+            Set<Method> unique=new LinkedHashSet<>();
+            for(List<String> sig:signatures){
+                MethodMatcher matcher=MethodMatcher.create().declaredClass(c.owner()).returnType(c.result().getName()).paramTypes(sig.toArray(String[]::new));
+                if(!policy.markers().isEmpty())matcher.usingStrings(policy.markers().toArray(String[]::new));
+                if(anchor!=null){matcher.addInvoke(anchor.descriptor());if(anchor.field()!=null)matcher.addUsingField(fieldRole(anchor.field(),force));}
+                unique.addAll(DexQueries.find(info,loader,matcher,c::exactShape));
+            }
+            matches=new ArrayList<>(unique);
         }catch(Exception|LinkageError e){throw new NoSuchMethodException("semantic discovery failed: "+e.getClass().getSimpleName());}
         return only(matches);
     }

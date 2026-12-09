@@ -157,6 +157,7 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installScanContext(){
         // Only capture the official main Activity context, without global Application hooks or hidden APIs.
+        register("scan:settings-context",new Spec(NativePageCleanup.SETTINGS,"onResume",void.class),null,(c,r)->{if(c.getThisObject() instanceof Activity a)pageCleanup.attach(a);return r;});
         register("scan:context",new Spec(MAIN,"doOnResume",void.class),null,(c,r)->{
             if(c.getThisObject() instanceof Activity a){attachScan(a);pageCleanup.attach(a);}return r;
         });
@@ -324,56 +325,51 @@ public final class ToutiaoHook extends XposedModule {
     }
     private void installMine(){
         installMineFunctionAdapter();
-        String p="com.bytedance.minepage.page.profile.view.",model="com.bytedance.minepage.model.mine.";
-        mine("mine_mall",p+"MineMallContainerView","setData",model+"MineBean");
-        mine("mine_mall",p+"MineMallContainerView","setEcomAreaData","java.lang.String");
-        mine("mine_mall",p+"MinePageMallLoopDisplayView","setData",model+"MineBean$ItemListBean");
-        mine("mine_coin",p+"MinePageLuckyCatContainerView","updateData","java.lang.String","java.lang.String");
-        mine("mine_banner",p+"MinePageBannerView","setData","com.ss.android.profile.model.NewProfileInfoModel");
-        mine("mine_banner",p+"MinePageBannerView","updateBanner");
-        mine("mine_carousel","com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","setData","java.util.List",model+"MineBean");
-        mine("mine_ai",p+"MineAiContainerView","setData",model+"MarketingZoneModel");
-        mine("mine_ai",p+"MineAiContainerView","showAiContainerView");
-        mine("mine_audio",p+"AudioProfileCardView","setData",model+"MarketingZoneModel");
-        mine("mine_live",p+"MinePageLiveView","setData","com.ss.android.profile.model.NewProfileInfoModel","kotlin.jvm.functions.Function0");
+        String p=MineShortcutCleanup.PREFIX,model="com.bytedance.minepage.model.mine.";
+        // These native bind methods exist in the supplied APK. All card visibility is owned
+        // by the confirmed Mine fragment scan, not by unrelated profile or reused card instances.
+        watchMine("mine_mall",p+"MineMallContainerView","setData",model+"MineBean");
+        watchMine("mine_mall",p+"MineMallContainerView","setEcomAreaData","java.lang.String");
+        watchMine("mine_mall",p+"MinePageMallLoopDisplayView","setData",model+"MineBean$ItemListBean");
+        watchMine("mine_mall","com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView","bindContainerData","com.bytedance.live_ecommerce.tab.story.MyTabLiveInfo");
+        watchMine("mine_mall","com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView","showContainer");
+        watchMine("mine_coin",p+"MinePageLuckyCatContainerView","updateData","java.lang.String","java.lang.String");
+        watchMine("mine_banner",p+"MinePageBannerView","setData","com.ss.android.profile.model.NewProfileInfoModel");
+        watchMine("mine_banner",p+"MinePageBannerView","updateBanner");
+        watchMine("mine_banner",p+"operation.MinePageAutoBanner","setData","com.ss.android.profile.model.NewProfileInfoModel");
+        watchMine("mine_carousel","com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","setData","java.util.List",model+"MineBean");
+        watchMine("mine_ai",p+"MineAiContainerView","setData",model+"MarketingZoneModel");
+        watchMine("mine_ai",p+"MineAiContainerView","showAiContainerView");
+        watchMine("mine_audio",p+"AudioProfileCardView","setData",model+"MarketingZoneModel");
+        watchMine("mine_live",p+"MinePageLiveView","setData","com.ss.android.profile.model.NewProfileInfoModel","kotlin.jvm.functions.Function0");
         String brand="com.bytedance.minepage.v2.brand_ad.MineTabTopBrandAdView";
-        mine("mine_brand",brand,"bindView","X.QN5","X.UIS","com.bytedance.minepage.v2.brand_ad.MineTabTopBrandEventCallback","kotlin.jvm.functions.Function0","com.ss.android.profile.view.ProfileHeaderViewPager","android.view.ViewGroup");
-        mine("mine_brand",brand,"onVisible","java.lang.String");
-        mine("mine_brand",brand,"expandWithAnim","java.lang.String");
-        // Discover typed child setters from the official personal-page container, not generic view names/text.
-        String top=p+"MinePageTopContainerView";
-        Map<String,String> typed=Map.ofEntries(
-            Map.entry(p+"PlayletAlbumMinePageBanner","mine_playlet"),
-            Map.entry("com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView","mine_mall"),
-            Map.entry(p+"MineMallContainerView","mine_mall"),
-            Map.entry(p+"MinePageMallLoopDisplayView","mine_mall"),
-            Map.entry(p+"MineAiContainerView","mine_ai"),
-            Map.entry(p+"AudioProfileCardView","mine_audio"),
-            Map.entry(p+"MinePageBannerView","mine_banner"),
-            Map.entry(p+"operation.MinePageAutoBanner","mine_banner"));
-        try{
-            Class<?> owner=Class.forName(top,false,loader);
-            Map<String,List<Method>> candidates=new LinkedHashMap<>();
-            for(Method m:owner.getDeclaredMethods()){
-                if(Modifier.isStatic(m.getModifiers())||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()||m.getReturnType()!=void.class||m.getParameterCount()!=1)continue;
-                Class<?> param=m.getParameterTypes()[0];
-                if(View.class.isAssignableFrom(param)&&typed.containsKey(param.getName())&&m.getName().startsWith("set"))candidates.computeIfAbsent(param.getName(),k->new ArrayList<>()).add(m);
-            }
-            for(var entry:typed.entrySet()){
-                List<Method> matches=candidates.getOrDefault(entry.getKey(),List.of());String key=entry.getValue();
-                if(matches.size()!=1){event("mine:typed-scan","candidates="+matches.size());continue;}
-                Method m=matches.get(0);
-                register(key+":"+m.getName()+":"+entry.getKey(),new Spec(top,m.getName(),void.class,entry.getKey()),null,(c,r)->{
-                    if(c.getArg(0) instanceof View v)mineVisibility(key,v);return r;
-                });
-            }
-        }catch(Exception|LinkageError e){event("mine:typed-scan-error",e.getClass().getSimpleName());}
+        watchMine("mine_brand",brand,"bindView",DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF,"com.bytedance.minepage.v2.brand_ad.MineTabTopBrandEventCallback","kotlin.jvm.functions.Function0","com.ss.android.profile.view.ProfileHeaderViewPager","android.view.ViewGroup");
+        watchMine("mine_brand",brand,"onVisible","java.lang.String");
+        watchMine("mine_brand",brand,"expandWithAnim","java.lang.String");
+        // The current APK declares the typed short-drama banner setter, not a setData method.
+        watchMine("mine_playlet",p+"MinePageTopContainerView","setPlayletAlbumBanner",p+"PlayletAlbumMinePageBanner");
+        watchMine("mine_coin",p+"MineCoinAndFunctionBlockView","bindLynxData","java.lang.String","java.lang.String");
+        register("mine:profile-bind",new Spec(p+"MinePageProfileBlockView","setProfileData",void.class,"com.ss.android.profile.model.NewProfileInfoModel","boolean","boolean"),null,(c,r)->{pageCleanup.refresh();return r;});
+        for(String bar:List.of(NativePageCleanup.BAR,NativePageCleanup.INNER_BAR))
+            register("mine:bar-bind:"+bar,new Spec(bar,"setData",void.class,"com.ss.android.profile.model.NewProfileInfoModel"),null,(c,r)->{pageCleanup.refresh();return r;});
+    }
+    private void watchMine(String key,String owner,String name,String...params){
+        register(key+":bind:"+owner+"#"+name+Arrays.toString(params),new Spec(owner,name,void.class,params),null,(c,r)->{pageCleanup.refresh();return r;});
+    }
+    private void markMineFragment(Object fragment){
+        mineShortcuts.markFragment(fragment);
+        if(MineShortcutCleanup.confirmedMineFragment(fragment))pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
     }
     private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event);
     private void installMineFunctionAdapter(){
         String fragment=MineShortcutCleanup.FRAGMENT;
-        register("mine:shortcut-scope",new Spec(fragment,"setFunctionData",void.class,"com.bytedance.minepage.model.mine.MineBean","boolean","boolean","boolean"),
-            c->{mineShortcuts.markFragment(c.getThisObject());return null;},(c,r)->{mineShortcuts.markFragment(c.getThisObject());return r;});
+        for(String owner:List.of(fragment,MineShortcutCleanup.PROFILE_FRAGMENT)){
+            register("mine:scope:"+owner,new Spec(owner,"setFunctionData",void.class,MineShortcutCleanup.MINE_BEAN,"boolean","boolean","boolean"),
+                c->{markMineFragment(c.getThisObject());return null;},(c,r)->{markMineFragment(c.getThisObject());return r;});
+            register("mine:view-created:"+owner,new Spec(owner,"onViewCreated",void.class,"android.view.View","android.os.Bundle"),null,(c,r)->{markMineFragment(c.getThisObject());return r;});
+            register("mine:resume:"+owner,new Spec(owner,"onResume",void.class),null,(c,r)->{markMineFragment(c.getThisObject());mineShortcuts.refresh();return r;});
+            register("mine:destroy:"+owner,new Spec(owner,"onDestroyView",void.class),c->{Object f=c.getThisObject();pageCleanup.forgetMineRoot(MineShortcutCleanup.fragmentRoot(f));mineShortcuts.forgetFragment(f);return null;},null);
+        }
         for(String owner:List.of(MineShortcutCleanup.BLOCK,MineShortcutCleanup.COIN)){
             String method=owner.equals(MineShortcutCleanup.COIN)?"setFunctionData":"setData";
             register("mine:shortcut-section:"+owner,new Spec(owner,method,void.class,MineShortcutCleanup.BEAN,"boolean"),c->{
@@ -389,7 +385,7 @@ public final class ToutiaoHook extends XposedModule {
             register("mine:shortcut-enter:"+owner,new Spec(owner,"onMineTabEnter",void.class),null,(c,r)->{mineShortcuts.refresh();return r;});
         }
         register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
-            null,(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);return r;});
+            null,(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{
@@ -412,9 +408,9 @@ public final class ToutiaoHook extends XposedModule {
         });
         String ad="com.bytedance.news.ad.api.domain.detail.IDetailAd";
         register("detail:traditional",new Spec(DETAIL,"bindDetailAd",void.class,ad,"int"),null,this::detail);
-        register("detail:traditional2",new Spec(DETAIL,"bindDetailAd",void.class,ad,"boolean","X.Ltt"),null,this::detail);
-        register("detail:kmp",new Spec(KMP_DETAIL,"innerBindAdInfo",void.class,ad,"X.LtS","X.LhT"),null,this::detail);
-        register("detail:article-wrapper",new Spec("com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout","innerBindAdInfo",void.class,ad,"X.LtS","com.ss.android.detail.feature.detail2.model.DetailParams"),null,this::detail);
+        register("detail:traditional2",new Spec(DETAIL,"bindDetailAd",void.class,ad,"boolean",DynamicHookResolver.Contract.HOST_REF),null,this::detail);
+        register("detail:kmp",new Spec(KMP_DETAIL,"innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),null,this::detail);
+        register("detail:article-wrapper",new Spec("com.bytedance.ugc.article.detail.component.extender.ad.ArticleDetailAdLayout","innerBindAdInfo",void.class,ad,DynamicHookResolver.Contract.HOST_REF,"com.ss.android.detail.feature.detail2.model.DetailParams"),null,this::detail);
         register("detail:visibility",new Spec(DETAIL,"controlVisibility",void.class,"int"),null,this::detail);
         register("search:word-ad",new Spec("com.android.bytedance.respaces.ad.search_word.SearchWordAdServiceImpl","cacheSearchWordInfo",void.class,"com.bytedance.android.ttdocker.cellref.CellRef"),null,(c,r)->{scanInventory.observed("search_ads");event("search:ad-observed","native cache");return r;});
         // Search/video ad factory return contracts not verified; observe, do not return null.
@@ -577,7 +573,8 @@ public final class ToutiaoHook extends XposedModule {
           "com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainer",
           "com.ss.android.detail.feature.detail2.container.article.ArticleDetailWebViewContainerV1",
           "com.ss.android.detail.feature.detail2.fragmentx.container.ArticleWebViewContainerX")){
-            for(String callback:List.of("onDomReady","onRenderFinish")){
+            // Article subclasses inherit onDomReady from their base; do not register a nonexistent duplicate.
+            for(String callback:owner.endsWith(".ArticleDetailWebViewContainer")||owner.endsWith(".ArticleDetailWebViewContainerV1")?List.of("onRenderFinish"):List.of("onDomReady","onRenderFinish")){
                 register("article-web:"+owner+"#"+callback,new Spec(owner,callback,void.class,"android.webkit.WebView","android.net.Uri"),null,(c,r)->{
                     if(c.getArg(0) instanceof android.webkit.WebView w)webTools.navigate(w,false);return r;
                 });
@@ -607,7 +604,7 @@ public final class ToutiaoHook extends XposedModule {
             }
             return null;
         },null);
-        register("comment:native-selection",new Spec("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl","initTextViewSelectAbility",void.class,"X.UfG","android.widget.TextView","android.content.Context"),null,(c,r)->{
+        register("comment:native-selection",new Spec("com.bytedance.ugc.comment.impl.CmtTextViewSelectServiceImpl","initTextViewSelectAbility",void.class,DynamicHookResolver.Contract.HOST_REF,"android.widget.TextView","android.content.Context"),null,(c,r)->{
             if(c.getArg(1) instanceof TextView t)commentSelection.nativeInitialized(t);return r;
         });
     }
@@ -723,9 +720,9 @@ public final class ToutiaoHook extends XposedModule {
             if(flag("diagnostics"))event("background:effective",String.valueOf(r));return r;
         });
         String ms="com.android.bytedance.player.background.mediasession.MediaSessionManager";
-        register("media:register-video",new Spec(ms,"registerVideo",void.class,"android.content.Context","X.SuH","X.SuL"),null,(c,r)->{event("media:register-video","native media session");return r;});
-        register("media:register-series",new Spec(ms,"registerSeriesVideo",void.class,"android.content.Context","X.SuH","X.SuN"),null,(c,r)->{event("media:register-series","native media session");return r;});
-        register("media:register-single",new Spec(ms,"registerSingleVideo",void.class,"android.content.Context","X.SuH","X.SuI"),null,(c,r)->{event("media:register-single","native media session");return r;});
+        register("media:register-video",new Spec(ms,"registerVideo",void.class,"android.content.Context",DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),null,(c,r)->{event("media:register-video","native media session");return r;});
+        register("media:register-series",new Spec(ms,"registerSeriesVideo",void.class,"android.content.Context",DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),null,(c,r)->{event("media:register-series","native media session");return r;});
+        register("media:register-single",new Spec(ms,"registerSingleVideo",void.class,"android.content.Context",DynamicHookResolver.Contract.HOST_REF,DynamicHookResolver.Contract.HOST_REF),null,(c,r)->{event("media:register-single","native media session");return r;});
         // Observe native background state; do not forge service state or enable an unverified paid capability.
         register("background:state",new Spec(BG,"isBackgroundPlayNow",boolean.class),null,(c,r)->{if(flag("diagnostics"))event("background:state",String.valueOf(r));return r;});
         register("background:switch",new Spec(BG,"onSwitchChange",void.class,"boolean","android.content.Context","boolean"),null,(c,r)->{event("background:switch","native state changed");return r;});

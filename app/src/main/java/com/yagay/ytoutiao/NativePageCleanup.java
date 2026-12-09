@@ -67,6 +67,27 @@ final class NativePageCleanup {
         new Row("settings_engineering",0x7f0e420c,"jjy","工程模式"),
         new Row("settings_logout",0x7f0e32e7,"h7l","退出登录"),
         new Row("settings_upload_log",0x7f0e5874,"n7f","上传log"));
+    // Native class roles present in the 17.6.9 APK. No generic card or label guessing.
+    private static final String P="com.bytedance.minepage.page.profile.view.";
+    static final Map<String,String> CARD_ROLES=Map.ofEntries(
+        Map.entry(P+"MineMallContainerView","mine_mall"),
+        Map.entry(P+"MinePageMallLoopDisplayView","mine_mall"),
+        Map.entry("com.bytedance.live_ecommerce.tab.story.LiveStoryContainerView","mine_mall"),
+        Map.entry(P+"MinePageLuckyCatContainerView","mine_coin"),
+        Map.entry(P+"MinePageBannerView","mine_banner"),
+        Map.entry(P+"operation.MinePageAutoBanner","mine_banner"),
+        Map.entry("com.bytedance.minepage.v2.brand_ad.MineTabTopBrandAdView","mine_brand"),
+        Map.entry("com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","mine_carousel"),
+        Map.entry(P+"MineAiContainerView","mine_ai"),
+        Map.entry(P+"AudioProfileCardView","mine_audio"),
+        Map.entry(P+"MinePageLiveView","mine_live"),
+        Map.entry(P+"PlayletAlbumMinePageBanner","mine_playlet"));
+    static String cardRole(View view){
+        for(Class<?> c=view.getClass();c!=null;c=c.getSuperclass()){
+            String key=CARD_ROLES.get(c.getName());if(key!=null)return key;
+        }
+        return null;
+    }
     private final Predicate<String> enabled;
     private final BiConsumer<String,String> event;
     private final Consumer<String> observed;
@@ -103,7 +124,11 @@ final class NativePageCleanup {
     void mine(List<View> nodes){
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
-            if(selfProfile(v)){
+            String card=cardRole(v);
+            if(card!=null)apply(card,v,valid);
+            else if(owner(v,MineShortcutCleanup.COIN)){
+                fields(v,"mine_coin",valid,"lynxRowContainer");
+            }else if(selfProfile(v)){
                 fields(v,"mine_avatar",valid,"userAvatarContainer");
                 fields(v,"mine_nickname",valid,"userNameView","userSexIcon");
                 fields(v,"mine_edit_profile",valid,"editProfileView","editProfileTextView");
@@ -132,7 +157,7 @@ final class NativePageCleanup {
         for(Row row:ROWS)if(!row.title().isEmpty()&&row.title().equals(t)){
             if(key!=null&&!key.equals(row.key()))return null;key=row.key();
         }
-        return key;
+        return key!=null?key:PageCleanupRules.settings(t,Set.of());
     }
     private static List<View> tree(View root,int max){
         List<View> out=new ArrayList<>();ArrayDeque<View> queue=new ArrayDeque<>();queue.add(root);

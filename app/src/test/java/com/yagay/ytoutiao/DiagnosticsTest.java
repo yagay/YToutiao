@@ -14,7 +14,7 @@ public class DiagnosticsTest {
         expected.addAll(PageCleanupRules.SETTINGS_KEYS);
         assertEquals(expected,new HashSet<>(DiagnosticCatalog.features("scan:context")));
         assertTrue(expected.containsAll(DiagnosticCatalog.features("mine:shortcut-section:"+MineShortcutCleanup.BLOCK)));
-        assertTrue(DiagnosticCatalog.features("mine:adapter-data").contains("mine_orders"));
+        assertTrue(DiagnosticCatalog.features("mine:shortcut-section:"+MineShortcutCleanup.BLOCK).contains("mine_orders"));
         for(String key:expected)assertEquals(key,DiagnosticCatalog.effectFeature(key+":hidden"));
     }
     @Test public void statesDoNotConfuseHookWithEffect(){

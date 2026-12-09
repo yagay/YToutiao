@@ -16,6 +16,15 @@ public class DynamicHookResolverTest {
         var c=new DynamicHookResolver.Contract(Target.class.getName(),"bind",void.class,new String[]{"java.lang.String"});
         assertEquals(Target.class.getDeclaredMethod("bind",String.class),DynamicHookResolver.reflect(c,Target.class));
     }
+    @Test public void staticMethodIsNeverInstanceContract(){
+        var c=new DynamicHookResolver.Contract(StaticTarget.class.getName(),"bind",void.class,new String[]{"java.lang.String"});
+        assertThrows(NoSuchMethodException.class,()->DynamicHookResolver.reflect(c,StaticTarget.class));
+    }
+    static class StaticTarget{public static void bind(String value){}}
+    @Test public void oldReferenceNamesAreNotWildcard(){
+        var c=new DynamicHookResolver.Contract(Target.class.getName(),"bind",void.class,new String[]{"X.old"});
+        assertThrows(NoSuchMethodException.class,()->DynamicHookResolver.reflect(c,Target.class));
+    }
     @Test public void unknownBooleanGetterNeverGuessed(){
         var c=new DynamicHookResolver.Contract(Target.class.getName(),"missing",boolean.class,new String[0]);
         assertThrows(NoSuchMethodException.class,()->DynamicHookResolver.reflect(c,Target.class));

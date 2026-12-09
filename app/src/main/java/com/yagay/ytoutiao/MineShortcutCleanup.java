@@ -13,6 +13,7 @@ final class MineShortcutCleanup {
     static final String MINE_BEAN="com.bytedance.minepage.model.mine.MineBean";
     static final String BEAN="com.bytedance.minepage.model.mine.MineBean$ItemListBean";
     static final String FRAGMENT="com.bytedance.minepage.v2.fragment.MineTabFragment";
+    static final String PROFILE_FRAGMENT="com.bytedance.minepage.page.profile.NewProfileFragment";
     private final Predicate<String> enabled;
     private final Consumer<String> observed;
     private final BiConsumer<String,String> event;
@@ -25,14 +26,27 @@ final class MineShortcutCleanup {
     MineShortcutCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){this.enabled=enabled;this.observed=observed;this.event=event;}
     private static boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
     private static boolean coin(View v){return NativePageCleanup.owner(v,COIN);}
-    private boolean scoped(View v){return Boolean.TRUE.equals(mineOwners.get(v))||Boolean.TRUE.equals(NativePageCleanup.field(v,"isSelfStyle"));}
+    private boolean scoped(View v){return Boolean.TRUE.equals(mineOwners.get(v));}
+    static boolean confirmedMineFragment(Object fragment){
+        if(fragment==null)return false;
+        try{
+            if(NativePageCleanup.owner(fragment,FRAGMENT))return Boolean.TRUE.equals(fragment.getClass().getMethod("isMineTabMode").invoke(fragment));
+            if(NativePageCleanup.owner(fragment,PROFILE_FRAGMENT))return Boolean.TRUE.equals(NativePageCleanup.field(fragment,"isTabMode"))&&Boolean.TRUE.equals(fragment.getClass().getMethod("isSelfStyle").invoke(fragment));
+        }catch(Exception|LinkageError ignored){}
+        return false;
+    }
+    static View fragmentRoot(Object fragment){try{Object view=fragment.getClass().getMethod("getView").invoke(fragment);return view instanceof View v?v:null;}catch(Exception|LinkageError e){return null;}}
+    void forgetFragment(Object fragment){
+        View root=fragmentRoot(fragment);if(root!=null){for(View v:new ArrayList<>(mineOwners.keySet()))if(v!=null&&descendant(v,root)){restoreOwned(v);mineOwners.remove(v);bindings.remove(v);}}
+        hotBindings.remove(fragment);
+    }
     // MineTabFragment is the verified V2 path. Resolve wrapper views by their unique typed field, not X.* names.
     void markFragment(Object fragment){
-        if(!main()||fragment==null||!NativePageCleanup.owner(fragment,FRAGMENT))return;
-        boolean self=false;
-        try{Method m=fragment.getClass().getMethod("isMineTabMode");self=Boolean.TRUE.equals(m.invoke(fragment));}
-        catch(Exception|LinkageError ignored){self=Boolean.TRUE.equals(NativePageCleanup.field(fragment,"isTabMode"));}
-        if(!self)return;
+        if(!main()||!confirmedMineFragment(fragment))return;
+        if(NativePageCleanup.owner(fragment,PROFILE_FRAGMENT)){
+            Object view=NativePageCleanup.field(fragment,"functionBlockView");if(view instanceof View v&&NativePageCleanup.owner(v,BLOCK))mineOwners.put(v,true);
+            return;
+        }
         for(String name:List.of("functionBlock","coinAndFunctionBlock","hotBoardBlock")){
             Object wrapper=NativePageCleanup.field(fragment,name);
             if(wrapper==null)continue;
@@ -48,7 +62,8 @@ final class MineShortcutCleanup {
     Object prepare(Object target,Object model,boolean argument){
         if(!main()||!(target instanceof View v)||model==null||!model.getClass().getName().equals(BEAN))return model;
         restoreOwned(v);
-        if(!scoped(v)){bindings.remove(v);return model;}
+        bindings.remove(v);
+        if(!scoped(v))return model;
         Set<String> selected=selection();
         try{
             Field f=ReflectiveMembers.field(model.getClass(),"signposts");
@@ -90,7 +105,7 @@ final class MineShortcutCleanup {
             hide(r);
             Object dots=NativePageCleanup.field(v,"dotIndexLayout");if(dots instanceof View d&&descendant(d,v))hide(d);
             // Coin visibility may change independently after the shortcut section is bound.
-            if(Boolean.FALSE.equals(NativePageCleanup.field(v,"isCoinVisible")))hide(v);
+            if(Boolean.FALSE.equals(NativePageCleanup.field(v,"isCoinVisible"))||enabled.test("mine_coin"))hide(v);
             else restoreOne(v);
         }else if(b.allRemoved())hide(v);
         return true;
