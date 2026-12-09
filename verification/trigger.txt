@@ -1,1 +1,1 @@
-Fix chatroom at dynamically resolved native HotBoardBlock outer binding
+0.22.1 — bootstrap isolation, scoped application context, preference retry and diagnostic export

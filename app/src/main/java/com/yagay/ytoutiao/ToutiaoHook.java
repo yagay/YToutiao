@@ -29,7 +29,11 @@ public final class ToutiaoHook extends XposedModule {
     private static final String DETAIL="com.ss.android.detail.feature.detail2.ad.view.DetailAdLayout";
     private static final String KMP_DETAIL="com.bytedance.ugc.article.detail.kmp.impl.ad.ArticleDetailAdLayoutKmpWrapper";
     private static final String BG="com.ss.android.video.service.BackgroundPlayServiceImpl";
-    private SharedPreferences prefs;
+    private volatile SharedPreferences prefs;
+    private volatile String processName="";
+    private boolean runtimeInitialised;
+    private int preferenceAttempts;
+    private final java.util.concurrent.atomic.AtomicBoolean retryQueued=new java.util.concurrent.atomic.AtomicBoolean();
     private ContentAdapter adapter;
     private ClassLoader loader;
     private ApplicationInfo appInfo;
@@ -101,9 +105,17 @@ public final class ToutiaoHook extends XposedModule {
         if(isolated){route.failed().run();DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();}
         event(route.id()+":error",e.getClass().getSimpleName());
     }
-    private boolean flag(String key){return prefs!=null && prefs.getBoolean(key,Rules.defaultFlag(key));}
+    private boolean flag(String key){
+        SharedPreferences p=prefs;if(p==null)return false;
+        try{return p.getBoolean(key,Rules.defaultFlag(key));}
+        catch(RuntimeException|LinkageError e){queuePreferenceRetry();return false;}
+    }
     private boolean enabled(String key){return Rules.effectiveFlag(key,flag("enabled"),flag(key),flag("ads_master"));}
-    private String value(String key){return prefs==null?"":prefs.getString(key,"");}
+    private String value(String key){
+        SharedPreferences p=prefs;if(p==null)return "";
+        try{return p.getString(key,Rules.defaultText(key));}
+        catch(RuntimeException|LinkageError e){queuePreferenceRetry();return "";}
+    }
     private Rules.Config config(){return new Rules.Config(flag("enabled"),flag("feed_ads")&&flag("ads_master"),flag("live"),flag("video"),flag("wenda"),flag("keywords_enabled")?value("keywords"):"",flag("authors_enabled")?value("authors"):"",flag("allow_empty"));}
     private Rules.Snapshot snapshot(){
         Rules.Snapshot current=filterSnapshot;if(current!=null)return current;
@@ -120,39 +132,137 @@ public final class ToutiaoHook extends XposedModule {
         diagnostics.event(key,info,n);
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
+    private void startupLog(String stage,Throwable failure){
+        String message="0.22.1-bootstrap · "+stage;
+        if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
+        try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
+        catch(RuntimeException|LinkageError ignored){}
+    }
+    @Override public void onModuleLoaded(XposedModuleInterface.ModuleLoadedParam p){
+        processName=p.getProcessName();
+        if(HOST.equals(processName))startupLog("module-loaded",null);
+    }
     @Override public synchronized void onPackageReady(XposedModuleInterface.PackageReadyParam p){
-        if(!HOST.equals(p.getPackageName()) || !p.isFirstPackage() || started || !HOST.equals(Application.getProcessName()))return;
-        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();diskCache=new ResolutionCache(appInfo);methodResolver=new DynamicHookResolver(loader,appInfo,diskCache,this::event);
-        try{prefs=getRemotePreferences(Rules.GROUP);}catch(Exception e){Log.w(TAG,"Remote preferences unavailable",e);return;}
-        diagnosticEpoch=prefs.getString("diagnostic_epoch","initial");detailedDiagnostics=flag("diagnostics");
-        diagnosticStore=new DiagnosticStore(appInfo,()->{
-            String report=diagnosticSnapshot();
-            scanTransport.offerEvidence(report);
-            return report;
+        if(!HOST.equals(p.getPackageName())||started)return;
+        String process=processName.isEmpty()?Application.getProcessName():processName;
+        if(!HOST.equals(process)){startupLog("package-ready ignored: non-main or unknown process",null);return;}
+        started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();
+        startupLog("package-ready · first="+p.isFirstPackage(),null);
+        try{
+            diskCache=new ResolutionCache(appInfo);
+            methodResolver=new DynamicHookResolver(loader,appInfo,diskCache,this::event);
+        }catch(RuntimeException|LinkageError e){startupLog("resolver initialization failed",e);return;}
+        // Record bootstrap before optional configuration or individual feature groups.
+        stage("diagnostic-store",()->{
+            diagnosticStore=new DiagnosticStore(appInfo,()->{
+                String report=diagnosticSnapshot();
+                scanTransport.offerEvidence(report);
+                return report;
+            });
+            diagnosticStore.start();
         });
-        diagnosticStore.start();
-        try{adapter=new ContentAdapter(loader);}catch(Exception|LinkageError e){Log.w(TAG,"Content model unmatched",e);diagnostics.missing("feed:content-model",e);}
-        installScanContext();
-        installFeed("com.bytedance.article.feed.data.TTFeedViewModel");
-        installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel");
-        installVideoFeed();installAds();installSearchAds();installNavigation();installMine();installWebEnhancements();installCommentSelection();installRelated();installPlayback();installPlayerTools();installNativePlaybackEnhancements();scheduleSemanticRoutes();
-        Log.i(TAG,"Ready: "+engine.summary()+dispatch.summary());diagnosticStore.checkpoint();
-        try{listener=(p0,k)->{
-            synchronized(this){filterSnapshot=null;}
-            detailedDiagnostics=flag("diagnostics");
-            String nextEpoch=prefs.getString("diagnostic_epoch","initial");
-            if(!Objects.equals(nextEpoch,diagnosticEpoch)){
-                diagnosticEpoch=nextEpoch;counts.clear();diagnostics.clear();diagnosticStore.clearPrevious();
-            }
-            if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
-            if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
-            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();pageCleanup.refresh();});
-            if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
-            if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
-            if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
-                main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
-            }
-        };prefs.registerOnSharedPreferenceChangeListener(listener);}catch(Exception e){Log.w(TAG,"Preference listener unavailable",e);}
+        stage("application-context",this::installApplicationContext);
+        connectPreferences();
+        stage("content-model",()->{
+            try{adapter=new ContentAdapter(loader);}
+            catch(Exception|LinkageError e){diagnostics.missing("feed:content-model",e);startupLog("content-model unavailable",e);}
+        });
+        stage("scan-context",this::installScanContext);
+        stage("article-feed",()->installFeed("com.bytedance.article.feed.data.TTFeedViewModel"));
+        stage("common-feed",()->installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel"));
+        stage("video-feed",this::installVideoFeed);
+        stage("ads",this::installAds);
+        stage("search-ads",this::installSearchAds);
+        stage("navigation",this::installNavigation);
+        stage("mine",this::installMine);
+        stage("web",this::installWebEnhancements);
+        stage("comments",this::installCommentSelection);
+        stage("related",this::installRelated);
+        stage("playback",this::installPlayback);
+        stage("player-tools",this::installPlayerTools);
+        stage("native-playback",this::installNativePlaybackEnhancements);
+        runtimeInitialised=true;
+        stage("semantic-routes",this::scheduleSemanticRoutes);
+        startupLog("registration finished · "+engine.summary()+dispatch.summary(),null);
+        DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();
+    }
+    private void stage(String name,Runnable action){
+        try{action.run();}
+        catch(RuntimeException|LinkageError e){startupLog("stage failed: "+name,e);event("bootstrap:stage-error",name+" "+e.getClass().getSimpleName());}
+    }
+    private void installApplicationContext(){
+        // The process/package check has already confined this hook to the official host main process.
+        // This one-shot context capture is independent of any obfuscated Activity lifecycle method.
+        try{
+            Method attach=Application.class.getDeclaredMethod("attach",android.content.Context.class);
+            final java.util.concurrent.atomic.AtomicReference<Runnable> release=new java.util.concurrent.atomic.AtomicReference<>();
+            var handle=hook(attach).intercept(c->{
+                Object result=c.proceed();
+                if(c.getThisObject() instanceof Application app&&HOST.equals(app.getPackageName())){
+                    try{attachApplication(app);}catch(RuntimeException|LinkageError e){startupLog("application attach failed",e);}
+                    Runnable unhook=release.getAndSet(null);if(unhook!=null)unhook.run();
+                }
+                return result;
+            });
+            release.set(handle::unhook);
+        }catch(Exception|LinkageError e){startupLog("application attach unavailable; Activity fallback retained",e);}
+    }
+    private void attachApplication(Application app){
+        if(!scanningHostAttached){scanTransport.attach(app);scanningHostAttached=true;}
+        pageCleanup.observeApplication(app);
+        if(prefs==null)queuePreferenceRetry();
+        startupLog("application attached",null);
+        DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();
+    }
+    private void queuePreferenceRetry(){
+        if(preferenceAttempts>=6||!retryQueued.compareAndSet(false,true))return;
+        main.postDelayed(()->{
+            retryQueued.set(false);
+            connectPreferences();
+        },Math.min(10000L,500L*(1L<<Math.min(preferenceAttempts,5))));
+    }
+    private synchronized void connectPreferences(){
+        preferenceAttempts++;
+        try{
+            SharedPreferences next=getRemotePreferences(Rules.GROUP);
+            if(next==null)throw new IllegalStateException("null remote preferences");
+            // Read the current configuration before accepting the preference connection.
+            boolean active=next.getBoolean("enabled",false);
+            String epoch=next.getString("diagnostic_epoch","initial");
+            boolean detailed=next.getBoolean("diagnostics",false);
+            SharedPreferences old=prefs;
+            if(old!=null&&listener!=null)try{old.unregisterOnSharedPreferenceChangeListener(listener);}catch(RuntimeException|LinkageError ignored){}
+            prefs=next;filterSnapshot=null;diagnosticEpoch=epoch;detailedDiagnostics=detailed;
+            listener=(source,k)->{
+                if(source!=prefs)return;
+                try{onPreferenceChanged(k);}
+                catch(RuntimeException|LinkageError e){startupLog("configuration listener failed",e);queuePreferenceRetry();}
+            };
+            next.registerOnSharedPreferenceChangeListener(listener);
+            preferenceAttempts=0;
+            startupLog("remote preferences connected · master="+active,null);
+            if(runtimeInitialised)onPreferenceChanged(null);
+        }catch(RuntimeException|LinkageError e){
+            prefs=null;filterSnapshot=null;
+            startupLog("remote preferences unavailable · attempt="+preferenceAttempts,e);
+            queuePreferenceRetry();
+        }
+    }
+    private void onPreferenceChanged(String k){
+        synchronized(this){filterSnapshot=null;}
+        detailedDiagnostics=flag("diagnostics");
+        String nextEpoch=value("diagnostic_epoch");
+        if(nextEpoch.isEmpty())nextEpoch="initial";
+        DiagnosticStore store=diagnosticStore;
+        if(!Objects.equals(nextEpoch,diagnosticEpoch)){
+            diagnosticEpoch=nextEpoch;counts.clear();diagnostics.clear();if(store!=null)store.clearPrevious();
+        }
+        if(store!=null)store.checkpoint();
+        if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
+        if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();pageCleanup.refresh();});
+        if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
+        if("diagnostics".equals(k))startupLog(engine.summary()+dispatch.summary(),null);
+        if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k))main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
     }
     private void installScanContext(){
         // Only capture the official main Activity context, without global Application hooks or hidden APIs.
@@ -161,7 +271,7 @@ public final class ToutiaoHook extends XposedModule {
             if(c.getThisObject() instanceof Activity a){attachScan(a);pageCleanup.attach(a);}return r;
         });
     }
-    private void attachScan(Activity a){if(!scanningHostAttached){scanTransport.attach(a);scanningHostAttached=true;}}
+    private void attachScan(Activity a){if(!scanningHostAttached){scanTransport.attach(a);scanningHostAttached=true;}if(prefs==null)queuePreferenceRetry();}
     private void scanModel(Object value,Rules.Item item){
         if(value!=null)scanInventory.model(value.getClass().getName(),item);
     }

@@ -33,7 +33,7 @@ public final class SettingsActivity extends Activity {
         });
         return updater;
     }
-    private String moduleVersion="0.22.0-apk-native";
+    private String moduleVersion="0.22.1-bootstrap";
     private CommonSettingsRow rootRow;
     private LinearLayout statusClient,statusCounts,recentEvidence;
     private CommonDashboardCards statusCards;
@@ -144,7 +144,7 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
-        moduleVersion="0.22.0-apk-native";
+        moduleVersion="0.22.1-bootstrap";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -806,8 +806,20 @@ public final class SettingsActivity extends Activity {
         String epoch=diagnosticEpoch(),path=hostDataDir();
         new Thread(()->{
             java.util.Map<String,String> report=new java.util.LinkedHashMap<>();report.put("config.txt",configText);
-            String current=rootLogs?RootLog.snapshot(path,"current.txt",epoch):"Root not requested; host evidence not available.";
-            report.put("feature-status.txt",featuresOnly(current));
+            String current=rootLogs?RootLog.snapshot(path,"current.txt",epoch):"Root not requested; host private file not read.";
+            String cached="No validated module-side host evidence received for current test epoch.\n";
+            try{
+                var snapshot=RuntimeEvidence.read(this);
+                if(epoch.equals(snapshot.epoch())){
+                    StringBuilder b=new StringBuilder("Module-side validated host evidence\ncheckpoint="+snapshot.time()+"\nepoch="+snapshot.epoch()+"\n");
+                    for(var row:snapshot.rows())b.append(row.key()).append('\t').append(row.state()).append('\t').append(row.counters()).append('\n');
+                    cached=b.toString();
+                    report.put("host/received-evidence.json",RuntimeEvidence.encode(snapshot));
+                }else cached="Received host evidence belongs to a different test epoch.\n";
+            }catch(Exception|LinkageError e){cached+="Read status: "+e.getClass().getSimpleName()+"\n";}
+            report.put("host/received-evidence.txt",cached);
+            report.put("feature-status.txt",current.startsWith("YToutiao structured diagnostics v1")?featuresOnly(current):cached);
+            report.put("root-status.txt",rootLogs?RootLog.probe():"Root not requested\n");
             report.put("host/current.txt",current);
             report.put("host/previous.txt",rootLogs?RootLog.snapshot(path,"previous.txt",epoch):"Root not requested");
             report.put("runtime.txt",rootLogs?RootLog.read():"Root log not requested");
@@ -819,7 +831,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.22.0-apk-native\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.22.1-bootstrap\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;

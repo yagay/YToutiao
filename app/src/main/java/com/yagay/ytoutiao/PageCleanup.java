@@ -31,8 +31,9 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     PageCleanup(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event,Consumer<String> observed){
         this.enabled=enabled;this.value=value;this.event=event;this.observed=observed;this.nativePage=new NativePageCleanup(enabled,event,observed);
     }
+    void observeApplication(Application app){if(!installed){app.registerActivityLifecycleCallbacks(this);installed=true;}}
     void attach(Activity a){
-        if(!installed){a.getApplication().registerActivityLifecycleCallbacks(this);installed=true;}
+        observeApplication(a.getApplication());
         if(active.get()!=a)activate(a);
     }
     void mineRoot(View root){if(root!=null&&Looper.myLooper()==Looper.getMainLooper()){mineRoots.put(root,true);schedule();}}
