@@ -4,7 +4,8 @@ final class DiagnosticCatalog {
     static final Set<String> POLICIES=Set.of("enabled","diagnostics","auto_repair","allow_empty","ads_master");
     static final List<String> FEED=List.of("feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
     static List<String> features(String route){
-        if(route.equals("mine:adapter-data")||route.startsWith("mine:shortcut-section:")||route.equals("mine:shortcut-scope"))return List.copyOf(MineShortcutRules.KEYS);
+        if(route.equals("mine:shortcut-hot-board")||route.equals("mine:shortcut-hot-scope"))return List.of("mine_chatroom");
+        if(route.equals("mine:adapter-data")||route.startsWith("mine:shortcut-section:")||route.startsWith("mine:shortcut-enter:")||route.equals("mine:shortcut-coin-refresh")||route.equals("mine:shortcut-scope"))return List.copyOf(MineShortcutRules.KEYS);
         if(route.equals("scan:context")){List<String> keys=new ArrayList<>(PageCleanupRules.MINE_KEYS);keys.addAll(PageCleanupRules.SETTINGS_KEYS);return keys;}
         if(route.startsWith("feed:")||route.startsWith("video:response:")||route.equals("video:feed-scope"))return FEED;
         if(route.startsWith("settings_")||route.startsWith("mine_")||route.startsWith("article_related:")||route.startsWith("video_related_"))return List.of(route.split(":",2)[0]);

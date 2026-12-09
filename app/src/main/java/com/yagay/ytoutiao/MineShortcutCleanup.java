@@ -9,6 +9,8 @@ import java.util.function.*;
 final class MineShortcutCleanup {
     static final String PREFIX="com.bytedance.minepage.page.profile.view.";
     static final String BLOCK=PREFIX+"MineFunctionBlockView",COIN=PREFIX+"MineCoinAndFunctionBlockView";
+    static final String HOT=PREFIX+"MineHotBoardBlockView";
+    static final String MINE_BEAN="com.bytedance.minepage.model.mine.MineBean";
     static final String BEAN="com.bytedance.minepage.model.mine.MineBean$ItemListBean";
     static final String FRAGMENT="com.bytedance.minepage.v2.fragment.MineTabFragment";
     private final Predicate<String> enabled;
@@ -17,7 +19,9 @@ final class MineShortcutCleanup {
     private final Map<View,Boolean> mineOwners=new WeakHashMap<>();
     private final Map<View,Binding> bindings=new WeakHashMap<>();
     private final Map<View,Integer> owned=new WeakHashMap<>();
-    private record Binding(Object original,boolean argument,Set<String> selection,Map<String,Integer> removed,boolean hideRow){}
+    private final Map<Object,HotBinding> hotBindings=new WeakHashMap<>();
+    private record HotBinding(Object original,boolean enabled){}
+    private record Binding(Object original,boolean argument,Set<String> selection,Map<String,Integer> removed,boolean allRemoved,boolean hideRow){}
     MineShortcutCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){this.enabled=enabled;this.observed=observed;this.event=event;}
     private static boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
     private static boolean coin(View v){return NativePageCleanup.owner(v,COIN);}
@@ -29,10 +33,10 @@ final class MineShortcutCleanup {
         try{Method m=fragment.getClass().getMethod("isMineTabMode");self=Boolean.TRUE.equals(m.invoke(fragment));}
         catch(Exception|LinkageError ignored){self=Boolean.TRUE.equals(NativePageCleanup.field(fragment,"isTabMode"));}
         if(!self)return;
-        for(String name:List.of("functionBlock","coinAndFunctionBlock")){
+        for(String name:List.of("functionBlock","coinAndFunctionBlock","hotBoardBlock")){
             Object wrapper=NativePageCleanup.field(fragment,name);
             if(wrapper==null)continue;
-            String type=name.equals("functionBlock")?BLOCK:COIN;
+            String type=name.equals("functionBlock")?BLOCK:name.equals("coinAndFunctionBlock")?COIN:HOT;
             Field field=ReflectiveMembers.uniqueField(wrapper.getClass(),type);
             Object view=ReflectiveMembers.readField(wrapper,field);
             if(view instanceof View v)mineOwners.put(v,true);
@@ -64,7 +68,7 @@ final class MineShortcutCleanup {
                     f.set(copy,new ArrayList<>(filtered.items()));
                 }
             }
-            bindings.put(v,new Binding(model,argument,selected,filtered.removed(),hideRow));
+            bindings.put(v,new Binding(model,argument,selected,filtered.removed(),!filtered.removed().isEmpty()&&filtered.items().isEmpty(),hideRow));
             return copy;
         }catch(Exception|LinkageError e){
             bindings.remove(v);event.accept("mine:shortcut-contract-error",e.getClass().getSimpleName());return model;
@@ -73,15 +77,43 @@ final class MineShortcutCleanup {
     void after(Object target){
         if(!main()||!(target instanceof View v)||!scoped(v))return;
         Binding binding=bindings.get(v);if(binding==null||binding.removed().isEmpty())return;
-        if(binding.hideRow()){
+        if(!reapply(v))return;
+        binding.removed().forEach((key,n)->event.accept(key+":hidden","native shortcut section count="+n));
+    }
+    boolean reapply(View v){
+        Binding b=bindings.get(v);
+        if(b==null||!scoped(v))return false;
+        if(!b.selection().equals(selection()))return false;
+        if(b.hideRow()){
             Object row=NativePageCleanup.field(v,"functionRowContainer");
-            if(!(row instanceof View r)||!descendant(r,v))return;
+            if(!(row instanceof View r)||!descendant(r,v))return false;
             hide(r);
             Object dots=NativePageCleanup.field(v,"dotIndexLayout");if(dots instanceof View d&&descendant(d,v))hide(d);
-            // Entire hybrid can collapse only if the native coin state explicitly says not visible.
+            // Coin visibility may change independently after the shortcut section is bound.
             if(Boolean.FALSE.equals(NativePageCleanup.field(v,"isCoinVisible")))hide(v);
-        }
-        binding.removed().forEach((key,n)->event.accept(key+":hidden","native shortcut section count="+n));
+            else restoreOne(v);
+        }else if(b.allRemoved())hide(v);
+        return true;
+    }
+    void rememberHotBoard(Object fragment,Object model){
+        if(!main()||fragment==null||model==null||!model.getClass().getName().equals(MINE_BEAN))return;
+        markFragment(fragment);
+        Object wrapper=NativePageCleanup.field(fragment,"hotBoardBlock");
+        Object target=wrapper==null?null:ReflectiveMembers.readField(wrapper,ReflectiveMembers.uniqueField(wrapper.getClass(),HOT));
+        if(target instanceof View v&&scoped(v))hotBindings.put(fragment,new HotBinding(model,enabled.test("mine_chatroom")));
+    }
+    Object hotBoardResult(Object target,Object model,Object result){
+        if(!main()||!(target instanceof View v)||!scoped(v)||!Boolean.TRUE.equals(result))return result;
+        Object hotZone=NativePageCleanup.field(model,"hotZone"),title=NativePageCleanup.field(hotZone,"text");
+        if(!(title instanceof String s)||!"mine_chatroom".equals(MineShortcutRules.role(s,null)))return result;
+        observed.accept("mine_chatroom");
+        if(!enabled.test("mine_chatroom"))return result;
+        // Verified wrapper consumes this Boolean to hide both the content and its outer section.
+        event.accept("mine_chatroom:hidden","native hot-board visibility result");
+        return false;
+    }
+    private void restoreOne(View v){
+        Integer prior=owned.remove(v);if(prior!=null&&v.getVisibility()==View.GONE)v.setVisibility(prior);
     }
     private static boolean descendant(View child,View root){for(View p=child;p!=null;p=p.getParent() instanceof View q?q:null)if(p==root)return true;return false;}
     private void hide(View v){if(v.getVisibility()==View.VISIBLE){owned.putIfAbsent(v,View.VISIBLE);v.setVisibility(View.GONE);}}
@@ -94,7 +126,7 @@ final class MineShortcutCleanup {
         for(var entry:new ArrayList<>(bindings.entrySet())){
             View v=entry.getKey();Binding b=entry.getValue();
             if(v==null||!v.isAttachedToWindow()||!scoped(v))continue;
-            if(b.selection().equals(selected)){if(b.hideRow())after(v);continue;}
+            if(b.selection().equals(selected)){reapply(v);continue;}
             // Rebind the last original unfiltered section through the same verified native entry.
             try{
                 String name=coin(v)?"setFunctionData":"setData";
@@ -103,6 +135,17 @@ final class MineShortcutCleanup {
                 if(m==null||m.getReturnType()!=void.class)continue;
                 m.setAccessible(true);m.invoke(v,b.original(),b.argument());
             }catch(Exception|LinkageError e){event.accept("mine:shortcut-refresh-error",e.getClass().getSimpleName());}
+        }
+        for(var entry:new ArrayList<>(hotBindings.entrySet())){
+            Object fragment=entry.getKey();HotBinding b=entry.getValue();
+            if(fragment==null||b.enabled()==enabled.test("mine_chatroom"))continue;
+            try{
+                Object root=fragment.getClass().getMethod("getView").invoke(fragment);
+                if(!(root instanceof View v)||!v.isAttachedToWindow())continue;
+                Method m=fragment.getClass().getDeclaredMethod("updateHotBoardData",b.original().getClass());
+                if(m.getReturnType()!=void.class)continue;
+                m.setAccessible(true);m.invoke(fragment,b.original());
+            }catch(Exception|LinkageError e){event.accept("mine:hotboard-refresh-error",e.getClass().getSimpleName());}
         }
     }
 }

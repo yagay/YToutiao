@@ -70,6 +70,7 @@ final class DynamicHookResolver {
         if(o.equals(MINE+"MineFunctionBlockView")&&n.equals("setData"))return new Policy(true,List.of());
         if(o.equals(MINE+"MineCoinAndFunctionBlockView")&&n.equals("setFunctionData"))return new Policy(false,List.of("bean"));
         if(o.equals("com.bytedance.minepage.v2.fragment.MineTabFragment")&&n.equals("setFunctionData"))return new Policy(false,List.of("mineBean","fusion_my_tabs"));
+        if(o.equals(MINE+"MineHotBoardBlockView")&&n.equals("setData"))return new Policy(false,List.of("bean","热点推荐"));
         if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("setPlaybackParams")&&c.result()==void.class&&Arrays.equals(c.params(),new String[]{"com.ss.ttm.player.PlaybackParams"}))return new Policy(true,List.of());
         return new Policy(false,List.of());
     }

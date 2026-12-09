@@ -11,6 +11,8 @@ public class MineShortcutRulesTest {
         assertNull(MineShortcutRules.role("评论","my_read_history"));
         assertNull(MineShortcutRules.role("收藏",null));
         assertNull(MineShortcutRules.role("设置","config"));
+        assertEquals("mine_chatroom",MineShortcutRules.role("头条聊天室 ›",null));
+        assertNull(MineShortcutRules.role("热点推荐",null));
     }
     @Test public void allSelectedCanEmptyShortcutSection(){
         List<String> input=List.of("购物/订单","消息私信","评论","创作中心","浏览历史","任务","书架","全部功能");

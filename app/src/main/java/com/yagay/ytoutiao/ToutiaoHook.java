@@ -381,6 +381,15 @@ public final class ToutiaoHook extends XposedModule {
                 if(model==next)return null;Object[] args=c.getArgs().toArray();args[0]=next;return args;
             },(c,r)->{mineShortcuts.after(c.getThisObject());return r;});
         }
+        register("mine:shortcut-hot-scope",new Spec(fragment,"updateHotBoardData",void.class,MineShortcutCleanup.MINE_BEAN),
+            c->{mineShortcuts.rememberHotBoard(c.getThisObject(),c.getArg(0));return null;},null);
+        register("mine:shortcut-hot-board",new Spec(MineShortcutCleanup.HOT,"setData",boolean.class,MineShortcutCleanup.MINE_BEAN),
+            null,(c,r)->mineShortcuts.hotBoardResult(c.getThisObject(),c.getArg(0),r));
+        for(String owner:List.of(MineShortcutCleanup.BLOCK,MineShortcutCleanup.COIN)){
+            register("mine:shortcut-enter:"+owner,new Spec(owner,"onMineTabEnter",void.class),null,(c,r)->{mineShortcuts.refresh();return r;});
+        }
+        register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
+            null,(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);return r;});
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{
