@@ -148,7 +148,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.9-home-reward · "+stage;
+        String message="0.22.10-home-ai · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -835,8 +835,47 @@ public final class ToutiaoHook extends XposedModule {
             });
         }
     }
+    private void homeGptRoot(View view){
+        if(view==null||Looper.myLooper()!=Looper.getMainLooper())return;
+        scanInventory.observed(HomeGptCleanup.KEY);
+        nativeVisibility.bindDynamic(HomeGptCleanup.KEY,view);
+        if(enabled(HomeGptCleanup.KEY)&&view.getVisibility()==View.GONE)
+            event("home_gpt_entrance:collapsed","dedicated homepage AI entrance GONE");
+    }
+    private void installHomeGpt(){
+        String key=HomeGptCleanup.KEY,owner=HomeGptCleanup.OWNER;
+        register(key+":init",new Spec(owner,"init",void.class,"android.view.ViewGroup"),null,(c,r)->{
+            if(c.getArg(0) instanceof View root)homeGptRoot(HomeGptCleanup.refactored(c.getThisObject(),root));return r;
+        });
+        for(String method:List.of("tryShowEntrance","hostOnAttachToWindow"))
+            register(key+":"+method,new Spec(owner,method,void.class),null,(c,r)->{
+                homeGptRoot(HomeGptCleanup.refactored(c.getThisObject(),null));return r;
+            });
+        register(key+":style",new Spec(owner,"refreshStyle",void.class,"boolean","boolean"),null,(c,r)->{
+            homeGptRoot(HomeGptCleanup.refactored(c.getThisObject(),null));return r;
+        });
+        for(String method:List.of("initContainer","doAfterInitContainer","onAttachedToWindow"))
+            register(key+":bar:"+method,new Spec(HomeGptCleanup.BAR,method,void.class),null,(c,r)->{
+                homeGptRoot(HomeGptCleanup.fromBar(c.getThisObject()));return r;
+            });
+        // The other AB top-bar implementation is also present in 17.6.9.
+        // Bind only its named AI entrance, not the shared right-part or publish container.
+        String old=HomeGptCleanup.RIGHT;
+        for(String method:List.of("createGptEntranceView","checkVisibility","initLayout","onAttachedToWindow"))
+            register(key+":legacy:"+method,new Spec(old,method,void.class),null,(c,r)->{
+                homeGptRoot(HomeGptCleanup.legacy(c.getThisObject()));return r;
+            });
+        for(String method:List.of("showGPTEntrance","addGptEntrance"))
+            register(key+":legacy:"+method,new Spec(old,method,void.class,"android.view.View"),null,(c,r)->{
+                homeGptRoot(HomeGptCleanup.legacy(c.getThisObject()));return r;
+            });
+        register(key+":legacy:theme",new Spec(old,"refreshTheme",void.class,"boolean"),null,(c,r)->{
+            homeGptRoot(HomeGptCleanup.legacy(c.getThisObject()));return r;
+        });
+    }
     private void installExtraCleanup(){
         installHomeLuckyCat();
+        installHomeGpt();
         installPopupQueue();
         resolverWorker.execute(this::installExtraRegionWrappers);
         suppress("home_promotion","com.ss.android.article.news.activity.components.dependimpl.TTMAPromotionComponent","tryShowPromotionView",void.class,"java.lang.String");
