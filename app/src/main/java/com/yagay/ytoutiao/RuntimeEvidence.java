@@ -17,6 +17,8 @@ final class RuntimeEvidence {
     // Only fixed module event counters are exported; no titles, paths, schemas or raw logs.
     static final Map<String,String> CHATROOM_EVENTS=Map.ofEntries(
         Map.entry("container_calls","mine:carousel-bind-seen"),
+        Map.entry("container_hidden","mine:carousel-container-hidden"),
+        Map.entry("wrapper_hidden","mine:carousel-wrapper-hidden"),
         Map.entry("model_unresolved","mine:carousel-model-unresolved"),
         Map.entry("model_match_batches","mine:chatroom-carousel-match"),
         Map.entry("filtered_batches","mine:carousel-filtered"),

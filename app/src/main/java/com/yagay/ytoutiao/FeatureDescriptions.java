@@ -33,8 +33,8 @@ final class FeatureDescriptions {
         case "mine_coin" -> "隐藏金币和红包容器。";
         case "mine_banner" -> "隐藏个人页推广横幅。";
         case "mine_brand" -> "隐藏个人页品牌推广容器。";
-        case "mine_carousel" -> "清理整个原生营销轮播；保留其他独立个人页卡片。";
-        case "mine_chatroom" -> "清理营销轮播中标题为头条聊天室的原生卡片，同时覆盖独立热点推荐卡片；保留其他轮播项目。";
+        case "mine_carousel" -> "只清理原生营销轮播，不单独清理热点推荐区域；动态推荐区域开关也会包含此轮播。";
+        case "mine_chatroom" -> "清理整个原生动态推荐区域，包括聊天室、其他轮播内容及独立热点推荐，不按标题过滤；保留其他功能卡片。";
         case "mine_ai" -> "隐藏个人页 AI 容器。";
         case "mine_audio" -> "隐藏听书或音频卡片。";
         case "mine_live" -> "隐藏个人页直播卡片。";

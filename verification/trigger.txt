@@ -1,1 +1,1 @@
-0.22.3 — verify actual carousel model list and export scoped trace counters
+0.22.4 — clear whole dynamic recommendation region, regardless of card titles

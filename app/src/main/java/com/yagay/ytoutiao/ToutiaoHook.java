@@ -133,7 +133,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.3-carousel-verify · "+stage;
+        String message="0.22.4-dynamic-region · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -457,9 +457,7 @@ public final class ToutiaoHook extends XposedModule {
             (c,r)->{mineCarousel.after(c.getThisObject());pageCleanup.refresh();return r;});
         register("mine:carousel-adapter",new Spec(MineCarouselCleanup.ADAPTER,"submit",void.class,"java.util.List",MineShortcutCleanup.MINE_BEAN),
             null,(c,r)->{mineCarousel.adapterAfter(c.getThisObject());return r;});
-        register("mine:carousel-header",new Spec("com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselCardHeaderView","bind",void.class,
-            "java.lang.String","java.lang.String","android.view.View$OnClickListener","android.view.View$OnClickListener"),
-            null,(c,r)->{if(c.getArg(0) instanceof String title&&MineChatroomRules.matches(title)){scanInventory.observed("mine_chatroom");event("mine:chatroom-carousel-header","native carousel header matched");}return r;});
+        installCarouselWrapper();
         watchMine("mine_ai",p+"MineAiContainerView","setData",model+"MarketingZoneModel");
         watchMine("mine_ai",p+"MineAiContainerView","showAiContainerView");
         watchMine("mine_audio",p+"AudioProfileCardView","setData",model+"MarketingZoneModel");
@@ -511,6 +509,17 @@ public final class ToutiaoHook extends XposedModule {
         register("mine_coin:native-gate",new Spec(MineShortcutCleanup.COIN,"shouldHideCoinRow",boolean.class,"java.lang.String","java.lang.String"),null,(c,r)->mineShortcuts.coinGate(c.getThisObject(),r));
         register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
             c->{mineShortcuts.rememberCoin(c.getThisObject(),c.getArg(0),c.getArg(1));return null;},(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
+    }
+    private void installCarouselWrapper(){
+        final String id="mine:carousel-wrapper";
+        try{
+            Method method=MineCarouselCleanup.wrapperMethod(loader);
+            register(id,new Spec(method.getDeclaringClass().getName(),method.getName(),boolean.class,MineShortcutCleanup.MINE_BEAN,"long"),
+                null,(c,r)->mineCarousel.wrapperAfter(c.getThisObject(),r));
+        }catch(Exception|LinkageError e){
+            diagnostics.declared(id,"MineTabFragment.marketingCarouselBlock -> unique boolean(MineBean,long)");
+            diagnostics.missing(id,e);event("mine:carousel-wrapper-unmatched",e.getClass().getSimpleName());
+        }
     }
     private void installMineChatroom(){
         final String id="mine:chatroom-wrapper";

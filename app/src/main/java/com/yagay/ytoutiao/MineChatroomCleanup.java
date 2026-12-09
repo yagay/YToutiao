@@ -2,7 +2,6 @@ package com.yagay.ytoutiao;
 import android.os.Looper;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 import java.lang.reflect.*;
 import java.util.*;
 import java.util.function.*;
@@ -17,8 +16,8 @@ final class MineChatroomCleanup {
     private final Map<View,Entry> cards=new WeakHashMap<>();
     private static final class Entry {
         final java.lang.ref.WeakReference<View> content;
-        boolean matches; Integer baseline;
-        Entry(View content,boolean matches){this.content=new java.lang.ref.WeakReference<>(content);this.matches=matches;}
+        Integer baseline;
+        Entry(View content){this.content=new java.lang.ref.WeakReference<>(content); }
     }
     MineChatroomCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){
         this.enabled=enabled;this.observed=observed;this.event=event;
@@ -56,15 +55,6 @@ final class MineChatroomCleanup {
         View content=fieldView(wrapper,MineShortcutCleanup.HOT),outer=fieldView(wrapper,LinearLayout.class.getName());
         return content!=null&&outer!=null&&content!=outer&&descendant(content,outer)?outer:null;
     }
-    private static boolean nativeTitle(View content){
-        Object v=NativePageCleanup.field(content,"titleView");
-        return v instanceof TextView t&&MineChatroomRules.matches(t.getText());
-    }
-    private static boolean modelTitle(Object bean){
-        Object zone=NativePageCleanup.field(bean,"hotZone");
-        Object title=NativePageCleanup.field(zone,"text");
-        return title instanceof CharSequence text&&MineChatroomRules.matches(text);
-    }
     void beforeBind(Object wrapper){
         if(!main())return;
         View outer=outer(wrapper);
@@ -74,20 +64,18 @@ final class MineChatroomCleanup {
         if(!main())return;
         View root=outer(wrapper),content=fieldView(wrapper,MineShortcutCleanup.HOT);
         if(root==null||content==null){event.accept("mine:chatroom-unresolved","native outer container unavailable");return;}
-        boolean match=modelTitle(bean)||nativeTitle(content);
-        if(!match)return;
         observed.accept("mine_chatroom");
-        Entry entry=new Entry(content,true);cards.put(root,entry);apply(root,entry);
+        Entry entry=new Entry(content);cards.put(root,entry);apply(root,entry);
     }
     private void apply(View root,Entry entry){
         View content=entry.content.get();
-        if(content==null||!descendant(content,root)||!entry.matches||!enabled.test("mine_chatroom")){
+        if(content==null||!descendant(content,root)||!enabled.test("mine_chatroom")){
             restore(root,entry);return;
         }
         if(root.getVisibility()!=View.GONE){
             if(entry.baseline==null)entry.baseline=root.getVisibility();
             root.setVisibility(View.GONE);
-            event.accept("mine_chatroom:hidden","complete native HotBoardBlock container");
+            event.accept("mine_chatroom:hidden","entire dynamic HotBoardBlock container");
             event.accept("mine:chatroom-hotboard-hidden","native hotboard");
         }
     }

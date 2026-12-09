@@ -102,10 +102,11 @@ final class NativePageCleanup {
     static boolean owner(Object o,String name){if(o==null)return false;for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return true;return false;}
     static boolean selfProfile(View v){return owner(v,PROFILE)&&Boolean.TRUE.equals(field(v,"isSelfMode"))&&Boolean.TRUE.equals(field(v,"isTabModel"));}
     static boolean selfBar(View v){return (owner(v,BAR)||owner(v,INNER_BAR))&&Boolean.TRUE.equals(field(v,"isSelfStyle"))&&Boolean.TRUE.equals(field(v,"isTabMode"));}
+    private boolean active(String key){return "mine_carousel".equals(key)?MineChatroomRules.hideCarousel(enabled.test("mine_chatroom"),enabled.test("mine_carousel")):enabled.test(key);}
     private void apply(String key,View v,Set<View> valid){
         if(v==null)return;
         if(!key.equals(seen.put(v,key)))observed.accept(key);
-        if(!enabled.test(key))return;
+        if(!active(key))return;
         Owned o=owned.get(v);
         if(o!=null&&!o.key().equals(key))return;
         valid.add(v);
@@ -125,7 +126,10 @@ final class NativePageCleanup {
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
         for(View v:nodes){
             String card=cardRole(v);
-            if(card!=null)apply(card,v,valid);
+            if(card!=null){
+                if("mine_carousel".equals(card))observed.accept("mine_chatroom");
+                apply(card,v,valid);
+            }
             else if(owner(v,MineShortcutCleanup.COIN)){
                 fields(v,"mine_coin",valid,"lynxRowContainer");
             }else if(selfProfile(v)){
@@ -139,7 +143,7 @@ final class NativePageCleanup {
                 fields(v,"mine_certification",valid,"applyForAuthContainer");
                 fields(v,"mine_expand_profile",valid,"foldLayout");
             }else if(owner(v,"com.bytedance.minepage.page.profile.view.MineHotBoardBlockView")){
-                Object title=field(v,"titleView");if(title instanceof TextView t&&MineChatroomRules.matches(t.getText()))apply("mine_chatroom",v,valid);
+                apply("mine_chatroom",v,valid);
             }else if(selfBar(v)){
                 fields(v,"mine_publish",valid,"leftPublishContainer","leftExpandPublishContainer","publishBtn");
                 fields(v,"mine_add_friend",valid,"addFriendBtn");
@@ -277,6 +281,6 @@ final class NativePageCleanup {
     boolean ownsAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(owned.containsKey(p))return true;return false;}
     private void finish(Set<View> valid){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}
     private static void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(o.visibility());}
-    void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!enabled.test(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
+    void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!active(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
     void restoreAll(){owned.forEach(NativePageCleanup::restore);owned.clear();seen.clear();decorations.forEach((v,old)->{if(v.getVisibility()==View.GONE)v.setVisibility(old);});decorations.clear();}
 }

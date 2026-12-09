@@ -2,115 +2,130 @@ package com.yagay.ytoutiao;
 
 import android.os.Looper;
 import android.view.View;
-import java.lang.reflect.Method;
+import java.lang.reflect.*;
 import java.util.*;
 import java.util.function.*;
 
-/** Filter the server-provided carousel card list before native submit, not recycled pager views. */
+/** Own the entire native marketing carousel. Card titles and server model types are irrelevant. */
 final class MineCarouselCleanup {
     static final String OWNER="com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView";
     static final String ADAPTER="com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselAdapter";
-    static final String ITEM="com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselItem";
-    static final String INFO="com.bytedance.minepage.model.mine.CarouselInfo";
     private final Predicate<String> enabled;
     private final Consumer<String> observed;
     private final BiConsumer<String,String> event;
     private final Supplier<DynamicHookResolver> resolver;
     private final Map<View,Binding> bindings=new WeakHashMap<>();
-    private record Binding(List<?> original,Object bean,boolean chatroom,boolean all,int removed,int chatrooms){}
+    private final Map<View,Integer> visibility=new WeakHashMap<>();
+    private record Binding(List<?> original,Object bean,boolean hidden){}
     MineCarouselCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,Supplier<DynamicHookResolver> resolver){
         this.enabled=enabled;this.observed=observed;this.event=event;this.resolver=resolver;
     }
     private static boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
-    static boolean isChatroom(Object model){
-        if(model==null||!NativePageCleanup.owner(model,INFO))return false;
-        // Native card binding uses getTitle(); prefer exactly that accessor.
-        Method getter=ReflectiveMembers.getter(model.getClass(),"getTitle","java.lang.String");
-        if(getter!=null)try{
-            Object title=getter.invoke(model);
-            if(title instanceof CharSequence text)return MineChatroomRules.matches(text);
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
-        Object title=ReflectiveMembers.readField(model,"title");
-        return title instanceof CharSequence text&&MineChatroomRules.matches(text);
+    private boolean hidden(){return MineChatroomRules.hideCarousel(enabled.test("mine_chatroom"),enabled.test("mine_carousel"));}
+    /** Resolve the obfuscated wrapper from the current APK's fragment field and unique signature. */
+    static Method wrapperMethod(ClassLoader loader)throws ReflectiveOperationException{
+        Class<?> fragment=Class.forName(MineShortcutCleanup.FRAGMENT,false,loader);
+        Field f=ReflectiveMembers.field(fragment,"marketingCarouselBlock");
+        if(f==null)throw new NoSuchFieldException("MineTabFragment.marketingCarouselBlock");
+        Class<?> owner=f.getType();
+        if(ReflectiveMembers.uniqueField(owner,OWNER)==null)throw new NoSuchFieldException("carousel container");
+        Method match=null;
+        for(Method m:owner.getDeclaredMethods()){
+            Class<?>[] p=m.getParameterTypes();
+            if(Modifier.isStatic(m.getModifiers())||Modifier.isAbstract(m.getModifiers())||m.isBridge()||m.isSynthetic()
+                ||m.getReturnType()!=boolean.class||p.length!=2||!p[0].getName().equals(MineShortcutCleanup.MINE_BEAN)||p[1]!=long.class)continue;
+            if(match!=null)throw new NoSuchMethodException("ambiguous carousel wrapper binding");
+            match=m;
+        }
+        if(match==null)throw new NoSuchMethodException("carousel wrapper bind(MineBean,long)");
+        return match;
     }
     List<?> prepare(Object target,Object cards,Object bean){
         if(!main()||!(target instanceof View v)||!NativePageCleanup.owner(v,OWNER))return null;
-        bindings.remove(v);
+        restore(v);bindings.remove(v);
         event.accept("mine:carousel-bind-seen","container setData");
-        if(!(cards instanceof List<?> original)||original.size()>500||bean==null||!NativePageCleanup.owner(bean,MineShortcutCleanup.MINE_BEAN)){
-            event.accept("mine:carousel-model-unresolved","invalid native list or bean");return null;
+        if(!(cards instanceof List<?> original)||bean==null||!NativePageCleanup.owner(bean,MineShortcutCleanup.MINE_BEAN)){
+            event.accept("mine:carousel-model-unresolved","native list or bean unavailable");return null;
         }
-        boolean chatroom=enabled.test("mine_chatroom"),all=enabled.test("mine_carousel");
-        int matched=0;for(Object model:original)if(isChatroom(model))matched++;
-        if(matched>0){observed.accept("mine_chatroom");event.accept("mine:chatroom-carousel-match","cards="+matched);}
-        if(!original.isEmpty())observed.accept("mine_carousel");
-        List<?> filtered=MineChatroomRules.filter(original,MineCarouselCleanup::isChatroom,chatroom,all);
-        bindings.put(v,new Binding(new ArrayList<>(original),bean,chatroom,all,original.size()-filtered.size(),matched));
-        if(filtered!=original)event.accept("mine:carousel-filtered","native list reduced");
-        return filtered==original?null:filtered;
+        boolean block=hidden();
+        if(!original.isEmpty()){
+            observed.accept("mine_chatroom");observed.accept("mine_carousel");
+            event.accept("mine:chatroom-carousel-match","dynamic section present");
+        }
+        // Do not change the shared server list; only replace the native binding argument.
+        if(original.size()<=500)bindings.put(v,new Binding(new ArrayList<>(original),bean,block));
+        if(block&&!original.isEmpty()){
+            event.accept("mine:carousel-filtered","entire native list removed");
+            return new ArrayList<>();
+        }
+        return null;
     }
-    /** The APK declares a unique List in MarketingCarouselAdapter. Each list item has one
-     * typed CarouselInfo field. Never infer successful removal from a non-null count alone. */
-    private record NativeState(int count,int chatrooms){}
-    private static NativeState actual(Object adapter)throws ReflectiveOperationException{
+    private static Integer realCount(Object adapter){
         if(adapter==null||!NativePageCleanup.owner(adapter,ADAPTER))return null;
-        Class<?> owner=adapter.getClass();
-        while(owner!=null&&!owner.getName().equals(ADAPTER))owner=owner.getSuperclass();
-        if(owner==null)return null;
-        Object raw=ReflectiveMembers.readField(adapter,ReflectiveMembers.uniqueField(owner,"java.util.List"));
-        Method getter=ReflectiveMembers.getter(owner,"getRealCount","int");
-        if(!(raw instanceof List<?> items)||items.size()>500||getter==null)return null;
-        Object result=getter.invoke(adapter);
-        if(!(result instanceof Number n)||n.intValue()!=items.size())return null;
-        int rooms=0;
-        for(Object item:items){
-            if(item==null||!NativePageCleanup.owner(item,ITEM))return null;
-            Class<?> type=item.getClass();while(type!=null&&!type.getName().equals(ITEM))type=type.getSuperclass();
-            if(type==null)return null;
-            Object model=ReflectiveMembers.readField(item,ReflectiveMembers.uniqueField(type,INFO));
-            if(model==null||!NativePageCleanup.owner(model,INFO))return null;
-            if(isChatroom(model))rooms++;
-        }
-        return new NativeState(n.intValue(),rooms);
+        try{
+            Method m=ReflectiveMembers.getter(adapter.getClass(),"getRealCount","int");
+            Object n=m==null?null:m.invoke(adapter);
+            return n instanceof Integer i&&i>=0?i:null;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return null;}
     }
     void adapterAfter(Object target){
-        if(!main())return;
-        event.accept("mine:carousel-adapter-submit","native adapter submit");
-        try{
-            NativeState s=actual(target);
-            if(s!=null&&s.chatrooms()>0)event.accept("mine:carousel-adapter-chatroom","adapter still contains chatroom");
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+        if(main())event.accept("mine:carousel-adapter-submit","native adapter submit");
+    }
+    private void restore(View v){
+        Integer old=visibility.remove(v);
+        if(old!=null&&v.getVisibility()==View.GONE)v.setVisibility(old);
+    }
+    private boolean collapse(View v){
+        if(v.getVisibility()!=View.GONE){
+            visibility.putIfAbsent(v,v.getVisibility());
+            v.setVisibility(View.GONE);
+        }
+        return v.getVisibility()==View.GONE;
+    }
+    private void evidence(View v){
+        Integer count=realCount(ReflectiveMembers.readField(v,"adapter"));
+        if(count==null)event.accept("mine:carousel-count-unresolved","native adapter count unavailable");
+        else{
+            event.accept("mine:carousel-native-inspected","real adapter count inspected");
+            if(count!=0)event.accept("mine:carousel-count-mismatch","nonempty adapter; whole container hidden");
+        }
+        if(v.getVisibility()==View.GONE){
+            if(enabled.test("mine_chatroom"))event.accept("mine_chatroom:hidden","entire dynamic carousel container");
+            if(enabled.test("mine_carousel"))event.accept("mine_carousel:hidden","entire native carousel container");
+            event.accept("mine:carousel-container-hidden","native root GONE");
+            if(count!=null&&count==0)event.accept("mine:carousel-chatroom-verified","zero native cards and root GONE");
+        }
     }
     void after(Object target){
-        if(!main()||!(target instanceof View v))return;
-        Binding b=bindings.get(v);if(b==null)return;
-        Object adapter=ReflectiveMembers.readField(v,"adapter");
-        try{
-            NativeState s=actual(adapter);
-            if(s==null){event.accept("mine:carousel-count-unresolved","adapter contents unavailable");return;}
-            event.accept("mine:carousel-native-inspected","actual adapter list and count verified");
-            if(s.chatrooms()>0)event.accept("mine:carousel-remaining-chatroom","actual adapter contains chatroom");
-            if(b.removed()==0)return;
-            int expected=b.original().size()-b.removed();
-            if(!MineChatroomRules.confirmRemoval(expected,s.count(),s.chatrooms(),b.chatroom(),b.all(),v.getVisibility()==View.GONE)){
-                event.accept("mine:carousel-count-mismatch","native removal unconfirmed");return;
-            }
-            if(b.chatroom()&&b.chatrooms()>0)event.accept("mine_chatroom:hidden","verified carousel adapter removal");
-            if(b.chatroom()&&b.chatrooms()>0)event.accept("mine:carousel-chatroom-verified","chatroom absent from adapter after filtering");
-            if(b.all()&&s.count()==0)event.accept("mine_carousel:hidden","verified empty hidden carousel");
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){event.accept("mine:carousel-count-error",e.getClass().getSimpleName());}
+        if(!main()||!(target instanceof View v)||!NativePageCleanup.owner(v,OWNER))return;
+        if(hidden()&&collapse(v))evidence(v);
+    }
+    Object wrapperAfter(Object wrapper,Object original){
+        if(!main()||wrapper==null||!hidden())return original;
+        Object value=ReflectiveMembers.readField(wrapper,ReflectiveMembers.uniqueField(wrapper.getClass(),OWNER));
+        if(!(value instanceof View v))return original;
+        // Native wrapper returns false when its list is empty or carousel is disabled.
+        // Same result for our deliberately hidden section; never change unrelated wrapper results.
+        if(collapse(v)){
+            event.accept("mine:carousel-wrapper-hidden","native wrapper returned no section");
+            return false;
+        }
+        return original;
     }
     void refresh(){
         if(!main())return;
-        boolean chatroom=enabled.test("mine_chatroom"),all=enabled.test("mine_carousel");
-        for(var entry:new ArrayList<>(bindings.entrySet())){
-            View v=entry.getKey();Binding b=entry.getValue();
-            if(v==null||!v.isAttachedToWindow()||b.chatroom()==chatroom&&b.all()==all)continue;
-            try{
-                DynamicHookResolver r=resolver.get();if(r==null)continue;
-                Method m=r.resolve(new DynamicHookResolver.Contract(OWNER,"setData",void.class,new String[]{"java.util.List",MineShortcutCleanup.MINE_BEAN}),false,false);
-                m.setAccessible(true);m.invoke(v,new ArrayList<>(b.original()),b.bean());
-            }catch(Exception|LinkageError e){event.accept("mine:carousel-refresh-error",e.getClass().getSimpleName());}
+        boolean block=hidden();
+        for(var e:new ArrayList<>(bindings.entrySet())){
+            View v=e.getKey();Binding b=e.getValue();
+            if(v==null||!v.isAttachedToWindow())continue;
+            if(b.hidden()!=block){
+                try{
+                    DynamicHookResolver r=resolver.get();if(r==null)continue;
+                    Method m=r.resolve(new DynamicHookResolver.Contract(OWNER,"setData",void.class,new String[]{"java.util.List",MineShortcutCleanup.MINE_BEAN}),false,false);
+                    m.setAccessible(true);m.invoke(v,new ArrayList<>(b.original()),b.bean());
+                }catch(Exception|LinkageError failure){event.accept("mine:carousel-refresh-error",failure.getClass().getSimpleName());}
+            }else if(block)collapse(v);
         }
+        if(!block)for(View v:new ArrayList<>(visibility.keySet()))if(v!=null)restore(v);
     }
 }

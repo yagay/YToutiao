@@ -27,4 +27,10 @@ public class MineChatroomRulesTest {
         assertTrue(MineChatroomRules.confirmRemoval(0,0,0,true,false,true));
         assertFalse(MineChatroomRules.confirmRemoval(0,1,0,false,true,true));
     }
+    @Test public void dynamicRegionIncludesAllCarouselContent(){
+        assertTrue(MineChatroomRules.hideCarousel(true,false));
+        assertTrue(MineChatroomRules.hideCarousel(false,true));
+        assertTrue(MineChatroomRules.hideCarousel(true,true));
+        assertFalse(MineChatroomRules.hideCarousel(false,false));
+    }
 }

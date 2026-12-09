@@ -23,4 +23,6 @@ final class MineChatroomRules {
         // Empty native carousel must be GONE, not merely an empty adapter with reserved space.
         return actual!=0||gone;
     }
+    /** The legacy chatroom switch now controls the whole dynamic recommendation region. */
+    static boolean hideCarousel(boolean dynamicRegion,boolean carouselOnly){return dynamicRegion||carouselOnly;}
 }
