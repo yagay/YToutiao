@@ -1,1 +1,1 @@
-0.22.5 — native dynamic game/task regions, banner signposts and model-based recommendations
+0.22.5 — capture asynchronously initialized task roots and align stable ID regression test

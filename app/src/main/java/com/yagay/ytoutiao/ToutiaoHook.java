@@ -533,7 +533,7 @@ public final class ToutiaoHook extends XposedModule {
             }
             if(selected==null)throw new NoSuchMethodException("marketing bind(MineBean,boolean,boolean)");
             register(id,new Spec(selected.getDeclaringClass().getName(),selected.getName(),void.class,MineShortcutCleanup.MINE_BEAN,"boolean","boolean"),
-                null,(c,r)->{pageCleanup.refresh();return r;});
+                null,(c,r)->{MineDynamicRegions.captureMarketing(c.getThisObject(),pageCleanup::dynamicMineRoot);pageCleanup.refresh();return r;});
         }catch(Exception|LinkageError e){diagnostics.declared(id,"MineTabFragment.marketingZoneBlock -> task presenter and unique binding");diagnostics.missing(id,e);}
     }
     private void installCarouselWrapper(){

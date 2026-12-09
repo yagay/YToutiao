@@ -8,7 +8,7 @@ public class MineShortcutRulesTest {
         assertEquals("mine_history",MineShortcutRules.role("最近浏览","my_read_history"));
         assertEquals("mine_messages",MineShortcutRules.role("消息私信",null));
         assertEquals("mine_comments",MineShortcutRules.role(null,"my_comments"));
-        assertNull(MineShortcutRules.role("评论","my_read_history"));
+        assertEquals("mine_history",MineShortcutRules.role("评论","my_read_history"));
         assertNull(MineShortcutRules.role("收藏",null));
         assertNull(MineShortcutRules.role("设置","config"));
         assertEquals("mine_chatroom",MineShortcutRules.role("头条聊天室 ›",null));

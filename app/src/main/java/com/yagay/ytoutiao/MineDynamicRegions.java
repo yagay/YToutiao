@@ -9,6 +9,7 @@ import java.util.function.BiConsumer;
 /** Capture only verified fragment-owned native dynamic roots, never guess from text or X.* names. */
 final class MineDynamicRegions {
     private MineDynamicRegions(){}
+    private static final java.util.Map<Object,java.lang.ref.WeakReference<View>> MARKETING_ROOTS=new java.util.WeakHashMap<>();
     static final String TASK_PRESENTER="com.bytedance.minepage.page.profile.presenter.PostTaskPresenter";
     static final String TASK_LAYOUT="com.bytedance.minepage.page.profile.view.NewPostTaskLayout";
     static final String GAME_LYNX="com.bytedance.toutiao.cross_platform.lizard.lynx.core.container.LizardLynxView";
@@ -37,6 +38,13 @@ final class MineDynamicRegions {
         }
         Object marketing=ReflectiveMembers.readField(fragment,"marketingZoneBlock");
         if(marketing==null)return;
+        MARKETING_ROOTS.put(marketing,new java.lang.ref.WeakReference<>(root));
+        captureMarketing(marketing,sink);
+    }
+    static void captureMarketing(Object marketing,BiConsumer<String,View> sink){
+        if(marketing==null)return;
+        var ref=MARKETING_ROOTS.get(marketing);View root=ref==null?null:ref.get();
+        if(root==null)return;
         // MarketingZone also owns mall, AI and audio: NEVER collapse the shared FrameLayout.
         Object presenter=ReflectiveMembers.readField(marketing,ReflectiveMembers.uniqueField(marketing.getClass(),TASK_PRESENTER));
         emit(root,typedView(presenter,FrameLayout.class.getName()),"mine_tasks",sink);
