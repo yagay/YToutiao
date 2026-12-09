@@ -1,1 +1,1 @@
-0.22.0 — synchronize native resource-entry regression test with dynamic lookup
+Fix chatroom at dynamically resolved native HotBoardBlock outer binding

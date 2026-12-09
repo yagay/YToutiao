@@ -133,6 +133,7 @@ final class PageCleanupRules {
     static String normalize(CharSequence text){return text==null?"":text.toString().trim().replaceAll("\\s+"," ");}
     static String mine(String text){
         String direct=MINE.get(text);if(direct!=null)return direct;
+        if(MineChatroomRules.matches(text))return "mine_chatroom";
         if(text.matches("[0-9.,万亿wW+ ]{1,20}关注"))return "mine_follow_count";
         if(text.matches("[0-9.,万亿wW+ ]{1,20}粉丝"))return "mine_fan_count";
         if(text.matches("[0-9.,万亿wW+ ]{1,20}获赞"))return "mine_like_count";

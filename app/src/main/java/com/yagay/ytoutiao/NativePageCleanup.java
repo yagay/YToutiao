@@ -139,7 +139,7 @@ final class NativePageCleanup {
                 fields(v,"mine_certification",valid,"applyForAuthContainer");
                 fields(v,"mine_expand_profile",valid,"foldLayout");
             }else if(owner(v,"com.bytedance.minepage.page.profile.view.MineHotBoardBlockView")){
-                Object title=field(v,"titleView");if(title instanceof TextView t&&"mine_chatroom".equals(PageCleanupRules.mine(PageCleanupRules.normalize(t.getText()))))apply("mine_chatroom",v,valid);
+                Object title=field(v,"titleView");if(title instanceof TextView t&&MineChatroomRules.matches(t.getText()))apply("mine_chatroom",v,valid);
             }else if(selfBar(v)){
                 fields(v,"mine_publish",valid,"leftPublishContainer","leftExpandPublishContainer","publishBtn");
                 fields(v,"mine_add_friend",valid,"addFriendBtn");

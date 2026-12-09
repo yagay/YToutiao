@@ -146,7 +146,7 @@ public final class ToutiaoHook extends XposedModule {
             }
             if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
             if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
-            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();pageCleanup.refresh();});
+            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();pageCleanup.refresh();});
             if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
             if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
@@ -359,6 +359,7 @@ public final class ToutiaoHook extends XposedModule {
         mineShortcuts.markFragment(fragment);
         if(MineShortcutCleanup.confirmedMineFragment(fragment))pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
     }
+    private final MineChatroomCleanup mineChatroom=new MineChatroomCleanup(this::enabled,key->scanInventory.observed(key),this::event);
     private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private void installMineFunctionAdapter(){
         String fragment=MineShortcutCleanup.FRAGMENT;
@@ -377,16 +378,27 @@ public final class ToutiaoHook extends XposedModule {
                 if(model==next)return null;Object[] args=c.getArgs().toArray();args[0]=next;return args;
             },(c,r)->{mineShortcuts.after(c.getThisObject());return r;});
         }
-        register("mine:shortcut-hot-scope",new Spec(fragment,"updateHotBoardData",void.class,MineShortcutCleanup.MINE_BEAN),
-            c->{mineShortcuts.rememberHotBoard(c.getThisObject(),c.getArg(0));return null;},null);
-        register("mine:shortcut-hot-board",new Spec(MineShortcutCleanup.HOT,"setData",boolean.class,MineShortcutCleanup.MINE_BEAN),
-            null,(c,r)->mineShortcuts.hotBoardResult(c.getThisObject(),c.getArg(0),r));
+        installMineChatroom();
+        register("mine:chatroom-content",new Spec(MineShortcutCleanup.HOT,"setData",boolean.class,MineShortcutCleanup.MINE_BEAN),null,(c,r)->{pageCleanup.refresh();return r;});
+        register("mine:chatroom-tab-enter",new Spec(MineShortcutCleanup.HOT,"onMineTabEnter",void.class),null,(c,r)->{mineChatroom.refresh();pageCleanup.refresh();return r;});
         for(String owner:List.of(MineShortcutCleanup.BLOCK,MineShortcutCleanup.COIN)){
             register("mine:shortcut-enter:"+owner,new Spec(owner,"onMineTabEnter",void.class),null,(c,r)->{mineShortcuts.refresh();return r;});
         }
         register("mine_coin:native-gate",new Spec(MineShortcutCleanup.COIN,"shouldHideCoinRow",boolean.class,"java.lang.String","java.lang.String"),null,(c,r)->mineShortcuts.coinGate(c.getThisObject(),r));
         register("mine:shortcut-coin-refresh",new Spec(MineShortcutCleanup.COIN,"setCoinData",void.class,"java.lang.String","java.lang.String"),
             c->{mineShortcuts.rememberCoin(c.getThisObject(),c.getArg(0),c.getArg(1));return null;},(c,r)->{if(c.getThisObject() instanceof View v)mineShortcuts.reapply(v);pageCleanup.refresh();return r;});
+    }
+    private void installMineChatroom(){
+        final String id="mine:chatroom-wrapper";
+        try{
+            Method method=MineChatroomCleanup.bindingMethod(loader);
+            register(id,new Spec(method.getDeclaringClass().getName(),method.getName(),void.class,MineShortcutCleanup.MINE_BEAN),
+                c->{mineChatroom.beforeBind(c.getThisObject());return null;},
+                (c,r)->{mineChatroom.afterBind(c.getThisObject(),c.getArg(0));return r;});
+        }catch(Exception|LinkageError e){
+            diagnostics.declared(id,"MineTabFragment.hotBoardBlock -> unique void(MineBean), typed content and outer layout");
+            diagnostics.missing(id,e);event("mine:chatroom-wrapper-unmatched",e.getClass().getSimpleName());
+        }
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),c->{if(c.getThisObject() instanceof View v)nativeVisibility.beforeBind(v);return null;},(c,r)->{
