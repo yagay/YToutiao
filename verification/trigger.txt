@@ -1,1 +1,1 @@
-0.22.6 — reversible dedicated lists and dynamically resolved full recommendation sections
+0.22.7 — common catalog presentation and reorganized cleanup settings

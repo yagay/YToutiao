@@ -33,7 +33,7 @@ public final class SettingsActivity extends Activity {
         });
         return updater;
     }
-    private String moduleVersion="0.22.6-expanded-cleanup";
+    private String moduleVersion="0.22.7-unified-ui";
     private CommonSettingsRow rootRow;
     private LinearLayout statusClient,statusCounts,recentEvidence;
     private CommonDashboardCards statusCards;
@@ -140,11 +140,12 @@ public final class SettingsActivity extends Activity {
         catalog.compactDashboard(true);
         catalog.rememberPosition(appearance.getBoolean("remember_position",true));
         catalog.defaultFavorites(List.of("ads_master","feed_ads","tabs_enabled","read_select","diagnostics"));
-        catalog.cleanupKeys(SettingsSchema.CLEANUP);
+        catalog.cleanupKeys(SettingsSchema.countedCleanup());
+        catalog.checkboxKeys(SettingsSchema.checkboxKeys());
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
-        moduleVersion="0.22.6-expanded-cleanup";
+        moduleVersion="0.22.7-unified-ui";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -169,7 +170,7 @@ public final class SettingsActivity extends Activity {
             LinearLayout parent=switch(group.layout()){
                 case DIRECT->catalog.pageDirectGroup(group.page());
                 case SECTION->catalog.pageSection(group.page(),group.title());
-                case FOLD->catalog.pageGroup(group.page(),group.title(),"",group.page().equals("ads")?"shield":"filter");
+                case FOLD->catalog.pageGroup(group.page(),group.title(),"",SettingsSchema.groupIcon(group));
             };
             groups.put(group.id(),named(parent,group.title().isEmpty()?group.page():group.title()));
             renderItems(parent,group.id());
@@ -191,7 +192,7 @@ public final class SettingsActivity extends Activity {
         }
         SettingsSchema.dependencies().forEach(catalog::setDependencies);
         catalog.valueFormatter("default_speed",v->v.isBlank()?"未设置":v+"×");
-        for(String key:List.of("keywords","authors","author_ids","search_selectors"))catalog.valueFormatter(key,v->Rules.lines(v).size()+" 条");
+        for(String key:List.of("keywords","authors","author_ids","search_selectors","home_popup_ids"))catalog.valueFormatter(key,v->Rules.lines(v).size()+" 条");
         catalog.featureMeta("feed_ads","广告 推广 信息流","");catalog.featureMeta("tabs_enabled","底栏 导航 菜单","实验功能 · 需实际验证");
         catalog.featureMeta("channels_enabled","频道 标签 栏目","实验功能 · 需实际验证");
         catalog.featureMeta("article_ads","文章 正文 广告","实验功能 · 重启宿主恢复");
@@ -322,6 +323,8 @@ public final class SettingsActivity extends Activity {
         String summary=switch(key){
             case "enabled"->"控制今日头条内的功能；保留已保存的各项配置";
             case "ads_master"->"独立启停广告清理，保留各项选择";
+            case "feed_ads"->"过滤信息流中的广告卡片";
+            case "read_select"->"启用文章正文文字选择";
             case "tabs_enabled"->"按自动扫描结果隐藏底部导航";
             case "channels_enabled"->"按自动扫描结果隐藏频道";
             case "channel_sort"->"调整已发现频道的顺序";
@@ -333,11 +336,11 @@ public final class SettingsActivity extends Activity {
             default->"";
         };
         switches.put(key,catalog.toggle(parent,key,title,detail,initialFlag(key),summary));
-        if(original.contains("实验")||original.contains("重启"))catalog.featureMeta(key,"",original.contains("重启")?"需要重启宿主验证":"实验功能 · 实际效果待验证");
+        if(original.contains("实验")||original.contains("重启"))catalog.featureMeta(key,"",original.contains("重启")?"需要重启宿主验证":"实验功能 · 待真机验证");
     }
     private void input(LinearLayout parent,String key,String hint){
         String title=switch(key){
-            case "default_speed"->"默认倍速值";case "keywords"->"关键词规则";case "authors"->"作者昵称规则";case "author_ids"->"作者 UID 规则";case "search_selectors"->"网页选择器";case "settings_custom_labels"->"自定义设置项名称";default->hint;
+            case "default_speed"->"默认倍速值";case "keywords"->"关键词规则";case "authors"->"作者昵称规则";case "author_ids"->"作者 UID 规则";case "search_selectors"->"网页选择器";case "settings_custom_labels"->"自定义设置项名称";case "home_popup_ids"->"运营弹窗组件 ID";default->hint;
         };
         settingTitles.put(key,title);settingPages.put(key,pageNames.getOrDefault(parent,"功能设置"));
         String stored=initialText(key);
@@ -835,7 +838,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.22.6-expanded-cleanup\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.22.7-unified-ui\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;
