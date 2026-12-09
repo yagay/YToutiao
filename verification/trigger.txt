@@ -1,1 +1,1 @@
-0.22.8 — first-frame protection and exclusive dedicated native ownership
+0.22.9 — scoped native homepage LuckyCat reward icon cleanup

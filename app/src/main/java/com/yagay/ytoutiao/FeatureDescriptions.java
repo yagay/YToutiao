@@ -12,7 +12,7 @@ final class FeatureDescriptions {
         case "home_message_bubble" -> "在官方互斥弹窗队列入队前拒绝专用消息推广气泡请求，不改正常消息、通知或弹窗调度器。";
         case "home_lynx_popup" -> "仅拦截下方明确选定的 Lynx 组件 ID；空名单不会拦截。详细诊断记录已观察到的组件 ID，不记录 URL 或弹窗内容。";
         case "mine_empty_forums" -> "隐藏空作品页的原生论坛推广标题及任务子容器，保留正常空作品状态。";
-        case "home_promotion" -> "拦截专用推广图标展示入口。";
+        case "home_promotion" -> "清理首页推广图标及左上角原生红包／金币活动入口，保留搜索框、发布按钮和其他顶部功能；动态活动更换后持续隐藏。";
         case "home_holiday" -> "拦截原生节日活动弹窗资格及展示入口。";
         case "home_tips" -> "阻止首页原生运营提示展示；不拦截系统权限对话框。";
         case "home_redtip" -> "拦截专用频道红点更新入口。";

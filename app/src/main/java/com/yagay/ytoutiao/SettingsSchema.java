@@ -68,7 +68,7 @@ final class SettingsSchema {
         new Item("homeCleanup","home_lynx_popup",Kind.TOGGLE,"Lynx 运营弹窗（按组件 ID）"),
         new Item("homeCleanup","home_popup_ids",Kind.INPUT,"每行一个已确认的运营弹窗组件 ID（诊断 ZIP 可查看）"),
         new Item("mineContent","mine_empty_forums",Kind.TOGGLE,"空作品页论坛推广"),
-        new Item("homeCleanup","home_promotion",Kind.TOGGLE,"首页推广图标"),
+        new Item("homeCleanup","home_promotion",Kind.TOGGLE,"首页推广图标（含红包／金币）"),
         new Item("homeCleanup","home_holiday",Kind.TOGGLE,"节日活动弹窗"),
         new Item("homeCleanup","home_tips",Kind.TOGGLE,"首页动态提示"),
         new Item("homeCleanup","home_redtip",Kind.TOGGLE,"频道红点提示"),

@@ -148,7 +148,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.8-first-frame · "+stage;
+        String message="0.22.9-home-reward · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -806,7 +806,37 @@ public final class ToutiaoHook extends XposedModule {
                 (c,r)->{Object v=ReflectiveMembers.readField(c.getThisObject(),root);if(v instanceof View view)nativeVisibility.bindDynamic(key,view);return r;});
         }catch(Exception|LinkageError e){diagnostics.missing(id,e);event(key+":native-region-error",e.getClass().getSimpleName());}
     }
+    private void homeRewardRoot(View view){
+        if(view==null||Looper.myLooper()!=Looper.getMainLooper())return;
+        scanInventory.observed(HomeLuckyCatCleanup.KEY);
+        nativeVisibility.bindDynamic(HomeLuckyCatCleanup.KEY,view);
+        if(enabled(HomeLuckyCatCleanup.KEY)&&view.getVisibility()==View.GONE)
+            event("home_promotion:luckycat-collapsed","dedicated homepage reward root GONE");
+    }
+    private void installHomeLuckyCat(){
+        String owner=HomeLuckyCatCleanup.OWNER,key=HomeLuckyCatCleanup.KEY;
+        register(key+":luckycat-init",new Spec(owner,"init",void.class,"android.view.View"),null,(c,r)->{
+            View parent=c.getArg(0) instanceof View v?v:null;
+            if(parent!=null)homeRewardRoot(HomeLuckyCatCleanup.root(c.getThisObject(),parent));
+            return r;
+        });
+        // Keep the native model and lifecycle alive so switch-off can restore the official view.
+        for(String method:List.of("tryShowLuckyCatLayout","hostOnAttachToWindow","hostOnResume","hostOnAfterFeedShow")){
+            register(key+":luckycat:"+method,new Spec(owner,method,void.class),null,(c,r)->{
+                homeRewardRoot(HomeLuckyCatCleanup.root(c.getThisObject(),null));return r;
+            });
+        }
+        register(key+":luckycat-style",new Spec(owner,"refreshStyle",void.class,"boolean","boolean"),null,(c,r)->{
+            homeRewardRoot(HomeLuckyCatCleanup.root(c.getThisObject(),null));return r;
+        });
+        for(String method:List.of("initContainer","tryShowLuckyCatLayout","onAttachedToWindow")){
+            register(key+":luckycat-bar:"+method,new Spec(HomeLuckyCatCleanup.BAR,method,void.class),null,(c,r)->{
+                homeRewardRoot(HomeLuckyCatCleanup.fromBar(c.getThisObject()));return r;
+            });
+        }
+    }
     private void installExtraCleanup(){
+        installHomeLuckyCat();
         installPopupQueue();
         resolverWorker.execute(this::installExtraRegionWrappers);
         suppress("home_promotion","com.ss.android.article.news.activity.components.dependimpl.TTMAPromotionComponent","tryShowPromotionView",void.class,"java.lang.String");

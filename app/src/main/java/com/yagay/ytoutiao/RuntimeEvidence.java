@@ -17,6 +17,7 @@ final class RuntimeEvidence {
     // Only fixed module event counters are exported; no titles, paths, schemas or raw logs.
     static final Map<String,String> CHATROOM_EVENTS=Map.ofEntries(
         Map.entry("pre_draw_layout_changes","page-cleanup:pre-draw-layout"),
+        Map.entry("home_reward_collapsed","home_promotion:luckycat-collapsed"),
         Map.entry("container_calls","mine:carousel-bind-seen"),
         Map.entry("container_hidden","mine:carousel-container-hidden"),
         Map.entry("wrapper_hidden","mine:carousel-wrapper-hidden"),
