@@ -57,7 +57,7 @@ final class FeatureDescriptions {
         case "authors_enabled" -> "按下方作者昵称关键词匹配。";
         case "author_ids_enabled" -> "按下方 UID 精确匹配作者。";
         case "allow_empty" -> "默认保护整页，开启后允许过滤结果为空。";
-        case "tabs_enabled" -> "按官方底部导航 ID 隐藏，保护当前和必要入口。";
+        case "tabs_enabled" -> "首次绑定和后续更新均按原生底部导航 ID 过滤，保护当前和必要入口；首次构建不再等待个性化更新。";
         case "channels_enabled" -> "按频道真实 ID 过滤，保护核心频道。";
         case "channel_sort" -> "按填写的真实频道 ID 排序，保留必要频道。";
         case "mine_mall" -> "隐藏个人页商城或电商相关容器。";

@@ -148,7 +148,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.10-home-ai · "+stage;
+        String message="0.22.11-nav-first-frame · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -182,13 +182,13 @@ public final class ToutiaoHook extends XposedModule {
             try{adapter=new ContentAdapter(loader);}
             catch(Exception|LinkageError e){diagnostics.missing("feed:content-model",e);startupLog("content-model unavailable",e);}
         });
+        stage("navigation",this::installNavigation);
         stage("scan-context",this::installScanContext);
         stage("article-feed",()->installFeed("com.bytedance.article.feed.data.TTFeedViewModel"));
         stage("common-feed",()->installFeed("com.bytedance.news.feedbiz.data.CommonFeedViewModel"));
         stage("video-feed",this::installVideoFeed);
         stage("ads",this::installAds);
         stage("search-ads",this::installSearchAds);
-        stage("navigation",this::installNavigation);
         stage("mine",this::installMine);
         stage("extra-cleanup",this::installExtraCleanup);
         stage("web",this::installWebEnhancements);
@@ -624,7 +624,89 @@ public final class ToutiaoHook extends XposedModule {
         nativeVisibility.refresh();extraLists.refresh();
 
     }
+    private final ThreadLocal<String> nativeAddingTab=new ThreadLocal<>();
+    private volatile boolean nativeTabModelReady;
+    private void installColdNavigation(){
+        final String modelRoute="tabs:bind-model-by-id",addRoute="tabs:bind-item-scope",coldRoute="tabs:cold-bind";
+        try{
+            Class<?> provider=Class.forName(NavigationColdStart.PROVIDER,false,loader);
+            Class<?> service=Class.forName(NavigationColdStart.SERVICE,false,loader);
+            Class<?> model=Class.forName(NavigationColdStart.MODEL,false,loader);
+            Method byIndex=service.getDeclaredMethod("getTabByIndex",int.class),byId=service.getDeclaredMethod("getTabByTabId",String.class);
+            if(byIndex.getReturnType()!=model||byId.getReturnType()!=model)throw new NoSuchMethodException("tab model signature");
+            Method bind=NavigationColdStart.unique(provider,List.class,View.class);
+            Method add=NavigationColdStart.unique(provider,int.class,String.class,View.class);
+            // The original add method requests a model by POSITION. Resolve the same model by
+            // its supplied ID in this narrow scope, not by the compressed visible position.
+            diagnostics.declared(modelRoute,byIndex.toGenericString());
+            var modelHandle=hook(byIndex).intercept(c->{
+                String id=nativeAddingTab.get();
+                if(id==null)return c.proceed();
+                try{
+                    Object result=byId.invoke(c.getThisObject(),id);
+                    if(model.isInstance(result)){diagnostics.begin(modelRoute);diagnostics.finish(modelRoute,0,false,false);return result;}
+                    event("tabs:model-unresolved","native ID lookup returned no model");
+                }catch(ReflectiveOperationException|RuntimeException|LinkageError e){event("tabs:model-error",e.getClass().getSimpleName());}
+                return c.proceed();
+            });
+            diagnostics.registered(modelRoute,byIndex.toGenericString(),false);
+            diagnostics.declared(addRoute,add.toGenericString());
+            try{
+                hook(add).intercept(c->{
+                    if(!enabled("tabs_enabled")||!(c.getArg(1) instanceof String id)||id.isEmpty())return c.proceed();
+                    String previous=nativeAddingTab.get();nativeAddingTab.set(id);
+                    try{return c.proceed();}finally{if(previous==null)nativeAddingTab.remove();else nativeAddingTab.set(previous);}
+                });
+            }catch(RuntimeException|LinkageError e){modelHandle.unhook();throw e;}
+            diagnostics.registered(addRoute,add.toGenericString(),false);
+            nativeTabModelReady=true;
+            diagnostics.declared(coldRoute,bind.toGenericString());
+            hook(bind).intercept(c->{
+                List<String> next=null;
+                try{
+                    diagnostics.begin(coldRoute);diagnostics.finish(coldRoute,0,false,false);
+                    List<String> ids=NavigationColdStart.ids(c.getArg(0));
+                    if(ids!=null&&!ids.isEmpty()){
+                        scanTabs(ids);
+                        if(enabled("tabs_enabled")){
+                            Object param=NavigationColdStart.param(c.getThisObject()),host=NavigationColdStart.host(param);
+                            List<String> old=NavigationColdStart.bound(host);
+                            String selected=NavigationColdStart.selected(host,currentTab);
+                            List<String> filtered=NavigationRules.tabs(ids,Rules.lines(value("tabs")),selected);
+                            // Never resize a populated indicator array or mutate native cached data.
+                            if(!filtered.equals(ids)&&old!=null&&old.isEmpty()&&NavigationColdStart.resizeEmpty(param,ids.size(),filtered.size())){
+                                next=filtered;event("tabs:cold-filtered","count="+(ids.size()-filtered.size()));
+                            }else if(!filtered.equals(ids))event("tabs:cold-unresolved","native initial host not empty or indicator contract changed");
+                        }
+                    }
+                }catch(Exception|LinkageError e){event("tabs:cold-error",e.getClass().getSimpleName());}
+                if(next==null)return c.proceed();
+                Object[] args=c.getArgs().toArray();args[0]=next;
+                Object result=c.proceed(args);
+                try{
+                    Object host=NavigationColdStart.host(NavigationColdStart.param(c.getThisObject()));
+                    if(NavigationColdStart.verified(next,NavigationColdStart.bound(host))){
+                        diagnostics.effect("tabs_enabled","initial native tab list verified",1);
+                        event("tabs:cold-verified","native host IDs match filtered initial list");
+                        syncNativeTabCount(next.size());
+                    }else event("tabs:cold-mismatch","initial native host IDs differ");
+                }catch(Exception|LinkageError e){event("tabs:cold-verify-error",e.getClass().getSimpleName());}
+                return result;
+            });
+            diagnostics.registered(coldRoute,bind.toGenericString(),false);
+        }catch(Exception|LinkageError e){diagnostics.declared(coldRoute,"unique TabProviderContainer void(List,View), typed native indicator array and scoped model lookup");diagnostics.missing(coldRoute,e);event("tabs:cold-contract-error",e.getClass().getSimpleName());}
+    }
+    private void syncNativeTabCount(int count){
+        if(count<1||count>64)return;
+        try{
+            Class<?> type=Class.forName("com.android.bytedance.homepage.service.tab.TabCommonHost",false,loader);
+            Object instance=type.getField("INSTANCE").get(null);
+            Method m=type.getMethod("setTabCount",int.class);
+            if(m.getReturnType()==void.class&&type.isInstance(instance))m.invoke(instance,count);
+        }catch(Exception|LinkageError e){event("tabs:count-sync-error",e.getClass().getSimpleName());}
+    }
     private void installNavigation(){
+        installColdNavigation();
         register("tabs",new Spec("com.ss.android.article.base.feature.main.presenter.interactors.tabs.container.TabProviderContainer","updateTabs",void.class,"java.util.List","java.util.List","com.ss.android.article.base.feature.personalize.model.event.PersonalizeTabLoadedEvent"),c->{
             if(!(c.getArg(0) instanceof List<?> a)||!(c.getArg(1) instanceof List<?> b))return null;
             // Preserve the old ID list; the native method uses it for removal bookkeeping.
@@ -635,7 +717,10 @@ public final class ToutiaoHook extends XposedModule {
             List<String> next=NavigationRules.tabs(ids,Rules.lines(value("tabs")),currentTab);
             if(next.equals(ids))return null;
             Object[] args=c.getArgs().toArray();args[1]=next;event("tabs:removed","count="+(b.size()-next.size()));return args;
-        },null);
+        },(c,r)->{if(enabled("tabs_enabled")&&nativeTabModelReady)try{
+            List<String> ids=NavigationColdStart.bound(NavigationColdStart.host(NavigationColdStart.param(c.getThisObject())));
+            if(ids!=null&&!ids.isEmpty())syncNativeTabCount(ids.size());
+        }catch(Exception|LinkageError e){event("tabs:count-sync-error",e.getClass().getSimpleName());}return r;});
         register("tabs:current",new Spec(MAIN,"getCurrentTabId",String.class),null,(c,r)->{if(c.getThisObject() instanceof Activity a)attachScan(a);if(r instanceof String s)currentTab=s;return r;});
         try{
             Class<?> tab=Class.forName("com.ss.android.article.base.feature.main.presenter.interactors.tabs.provider.refactor.ITabItem",false,loader);

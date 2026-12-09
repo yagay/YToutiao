@@ -1,1 +1,1 @@
-0.22.10 — independent native homepage Doubao AI entrance cleanup
+0.22.11 — filter initial native tab binding and scope model lookup by ID
