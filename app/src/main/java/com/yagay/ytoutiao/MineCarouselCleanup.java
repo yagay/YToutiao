@@ -17,6 +17,8 @@ final class MineCarouselCleanup {
     private final com.yagay.hook.CommonVisibilityGuard guard;
     private final Map<View,Binding> bindings=new WeakHashMap<>();
     private final Map<View,Integer> visibility=new WeakHashMap<>();
+    private final Set<View> guarded=Collections.newSetFromMap(new WeakHashMap<>());
+    boolean owns(View v){return bindings.containsKey(v)||guarded.contains(v);}
     private record Binding(List<?> original,Object bean,boolean hidden){}
     MineCarouselCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,Supplier<DynamicHookResolver> resolver,com.yagay.hook.CommonVisibilityGuard guard){
         this.guard=guard;this.enabled=enabled;this.observed=observed;this.event=event;this.resolver=resolver;
@@ -73,7 +75,7 @@ final class MineCarouselCleanup {
         if(main())event.accept("mine:carousel-adapter-submit","native adapter submit");
     }
     private void restore(View v){
-        guard.unwatch(v);
+        guard.unwatch(v);guarded.remove(v);
         Integer old=visibility.remove(v);
         if(old!=null&&v.getVisibility()==View.GONE)v.setVisibility(old);
     }
@@ -102,7 +104,7 @@ final class MineCarouselCleanup {
         if(!main()||!(target instanceof View v)||!NativePageCleanup.owner(v,OWNER))return;
         if(hidden()&&collapse(v)){evidence(v);watch(v);}
     }
-    private void watch(View v){guard.watch(v,view->{if(!hidden()){restore(view);return false;}int old=view.getVisibility();collapse(view);return old!=view.getVisibility();});}
+    private void watch(View v){guarded.add(v);guard.watch(v,view->{int old=view.getVisibility();if(!hidden())restore(view);else collapse(view);return old!=view.getVisibility();});}
     Object wrapperAfter(Object wrapper,Object original){
         if(!main()||wrapper==null||!hidden())return original;
         Object value=ReflectiveMembers.readField(wrapper,ReflectiveMembers.uniqueField(wrapper.getClass(),OWNER));
@@ -130,6 +132,6 @@ final class MineCarouselCleanup {
                 }catch(Exception|LinkageError failure){event.accept("mine:carousel-refresh-error",failure.getClass().getSimpleName());}
             }else if(block){collapse(v);watch(v);}
         }
-        if(!block)for(View v:new ArrayList<>(visibility.keySet()))if(v!=null)restore(v);
+        if(!block){Set<View> targets=new HashSet<>(guarded);targets.addAll(visibility.keySet());for(View v:targets)if(v!=null)restore(v);}
     }
 }

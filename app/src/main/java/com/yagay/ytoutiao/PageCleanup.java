@@ -27,8 +27,8 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     private int failures;
     private final ViewTreeObserver.OnGlobalLayoutListener layout=this::schedule;
     private record Owned(String key,int visibility,WeakReference<View> label,String text){}
-    PageCleanup(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event,Consumer<String> observed,com.yagay.hook.CommonVisibilityGuard drawGuard){
-        this.drawGuard=drawGuard;this.enabled=enabled;this.value=value;this.event=event;this.observed=observed;this.nativePage=new NativePageCleanup(enabled,event,observed);
+    PageCleanup(Predicate<String> enabled,Function<String,String> value,BiConsumer<String,String> event,Consumer<String> observed,com.yagay.hook.CommonVisibilityGuard drawGuard,Predicate<View> dedicated){
+        this.drawGuard=drawGuard;this.enabled=enabled;this.value=value;this.event=event;this.observed=observed;this.nativePage=new NativePageCleanup(enabled,event,observed,dedicated);
     }
     void observeApplication(Application app){if(!installed){app.registerActivityLifecycleCallbacks(this);installed=true;}}
     void attach(Activity a){
@@ -123,7 +123,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             // Shortcuts are handled by their verified native model and not a second owner.
             if(MineShortcutRules.KEYS.contains(key)&&!insideShortcutSection(v,root))continue;
             if(!insideMine(v,root))continue;
-            if(nativePage.ownsAncestor(v))continue;
+            if(nativePage.ownsAncestor(v)||nativePage.dedicatedAncestor(v))continue;
             // Retain owned rows even after GONE collapses their measured size; reject recycled labels.
             View already=ownedTarget(v,key,t);
             if(already!=null&&enabled.test(key)&&!(PageCleanupRules.selection(key)&&(already.isSelected()||v.isSelected()||already.isActivated()||v.isActivated()))){valid.add(already);if(already.getVisibility()==View.VISIBLE)visibility(already,View.GONE);continue;}
@@ -179,6 +179,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     }
     private void visibility(View v,int value){if(v!=null&&v.getVisibility()!=value){v.setVisibility(value);revision++;}}
     private void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)visibility(v,o.visibility());}
+    void relinquishNativeRoot(View root){if(Looper.myLooper()==Looper.getMainLooper())releaseRoot(root);}
     private void releaseRoot(View root){
         if(root==null)return;
         nativePage.releaseRoot(root);

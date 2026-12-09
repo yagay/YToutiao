@@ -52,6 +52,7 @@ final class MineChatroomCleanup {
         Object v=ReflectiveMembers.readField(wrapper,ReflectiveMembers.uniqueField(wrapper.getClass(),type));
         return v instanceof View view?view:null;
     }
+    static View contentView(Object wrapper){return fieldView(wrapper,MineShortcutCleanup.HOT);}
     private static View outer(Object wrapper){
         View content=fieldView(wrapper,MineShortcutCleanup.HOT),outer=fieldView(wrapper,LinearLayout.class.getName());
         return content!=null&&outer!=null&&content!=outer&&descendant(content,outer)?outer:null;
@@ -97,7 +98,7 @@ final class MineChatroomCleanup {
     }
     // Used by confirmed Mine-page view scan only when the outer wrapper was not captured.
     boolean owns(View content){
-        for(var entry:cards.entrySet())if(entry.getValue().content.get()==content)return true;
+        for(var entry:cards.entrySet())if(entry.getKey()==content||entry.getValue().content.get()==content)return true;
         return false;
     }
 }

@@ -33,7 +33,7 @@ public final class ToutiaoHook extends XposedModule {
     private volatile com.yagay.hook.CommonEarlyConfig earlyConfig;
     private volatile String processName="";
     private boolean runtimeInitialised;
-    private int preferenceAttempts;
+    private volatile int preferenceAttempts;
     private final java.util.concurrent.atomic.AtomicBoolean retryQueued=new java.util.concurrent.atomic.AtomicBoolean();
     private ContentAdapter adapter;
     private ClassLoader loader;
@@ -49,7 +49,7 @@ public final class ToutiaoHook extends XposedModule {
     private final Set<String> popupIds=Collections.synchronizedSet(new LinkedHashSet<>());
     private final Set<String> popupManagerOwners=ConcurrentHashMap.newKeySet();
     private final com.yagay.hook.CommonVisibilityGuard drawGuard=new com.yagay.hook.CommonVisibilityGuard();
-    private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key),drawGuard);
+    private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key),drawGuard,this::dedicatedMine);
     private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -123,7 +123,7 @@ public final class ToutiaoHook extends XposedModule {
     private String value(String key){var config=earlyConfig;return config==null?"":config.text(key,Rules.defaultText(key));}
     private com.yagay.hook.CommonEarlyConfig readConfig(SharedPreferences source){
         // Prefer an atomic remote snapshot. Older service implementations may not implement getAll.
-        try{Map<String,?> all=source.getAll();if(all!=null)return new com.yagay.hook.CommonEarlyConfig(all);}
+        try{Map<String,?> all=source.getAll();if(all!=null&&(all.containsKey("enabled")||!source.getBoolean("enabled",false)))return new com.yagay.hook.CommonEarlyConfig(all);}
         catch(UnsupportedOperationException|AbstractMethodError ignored){}
         Map<String,Object> values=new HashMap<>();
         for(String key:Rules.FLAGS)values.put(key,source.getBoolean(key,Rules.defaultFlag(key)));
@@ -233,8 +233,7 @@ public final class ToutiaoHook extends XposedModule {
     private void queuePreferenceRetry(){
         if(preferenceAttempts>=6||!retryQueued.compareAndSet(false,true))return;
         main.postDelayed(()->{
-            retryQueued.set(false);
-            connectPreferences();
+            if(retryQueued.compareAndSet(true,false))connectPreferences();
         },Math.min(10000L,500L*(1L<<Math.min(preferenceAttempts,5))));
     }
     private synchronized void connectPreferences(){
@@ -249,14 +248,14 @@ public final class ToutiaoHook extends XposedModule {
             boolean detailed=prepared.flag("diagnostics",false);
             SharedPreferences old=prefs;
             if(old!=null&&listener!=null)try{old.unregisterOnSharedPreferenceChangeListener(listener);}catch(RuntimeException|LinkageError ignored){}
-            prefs=next;earlyConfig=prepared;filterSnapshot=null;diagnosticEpoch=epoch;detailedDiagnostics=detailed;
+            prefs=next;earlyConfig=prepared;filterSnapshot=null;if(!runtimeInitialised)diagnosticEpoch=epoch;detailedDiagnostics=detailed;
             listener=(source,k)->{
                 if(source!=prefs)return;
                 try{synchronized(this){if(source!=prefs)return;earlyConfig=readConfig(source);filterSnapshot=null;}onPreferenceChanged(k);}
                 catch(RuntimeException|LinkageError e){startupLog("configuration listener failed",e);queuePreferenceRetry();}
             };
             next.registerOnSharedPreferenceChangeListener(listener);
-            preferenceAttempts=0;
+            preferenceAttempts=0;retryQueued.set(false);
             startupLog("remote preferences connected · master="+active,null);
             if(runtimeInitialised)onPreferenceChanged(null);
         }catch(RuntimeException|LinkageError e){
@@ -475,7 +474,8 @@ public final class ToutiaoHook extends XposedModule {
         watchMine("mine_banner",p+"MinePageBannerView","updateBanner");
         watchMine("mine_banner",p+"operation.MinePageAutoBanner","setData","com.ss.android.profile.model.NewProfileInfoModel");
         register("mine:carousel-data",new Spec(MineCarouselCleanup.OWNER,"setData",void.class,"java.util.List",MineShortcutCleanup.MINE_BEAN),
-            c->{List<?> filtered=mineCarousel.prepare(c.getThisObject(),c.getArg(0),c.getArg(1));
+            c->{if(c.getThisObject() instanceof View v)pageCleanup.relinquishNativeRoot(v);
+                List<?> filtered=mineCarousel.prepare(c.getThisObject(),c.getArg(0),c.getArg(1));
                 if(filtered==null)return null;Object[] args=c.getArgs().toArray();args[0]=filtered;return args;},
             (c,r)->{mineCarousel.after(c.getThisObject());pageCleanup.refresh();return r;});
         register("mine:carousel-adapter",new Spec(MineCarouselCleanup.ADAPTER,"submit",void.class,"java.util.List",MineShortcutCleanup.MINE_BEAN),
@@ -499,6 +499,7 @@ public final class ToutiaoHook extends XposedModule {
     private void watchMine(String key,String owner,String name,String...params){
         register(key+":bind:"+owner+"#"+name+Arrays.toString(params),new Spec(owner,name,void.class,params),null,(c,r)->{if(c.getThisObject() instanceof View v)pageCleanup.nativeBind(v);else pageCleanup.refresh();return r;});
     }
+    private boolean dedicatedMine(View v){return mineCarousel.owns(v)||mineChatroom.owns(v);}
     private void markMineFragment(Object fragment){
         mineShortcuts.markFragment(fragment);
         if(MineShortcutCleanup.confirmedMineFragment(fragment)){
@@ -572,7 +573,7 @@ public final class ToutiaoHook extends XposedModule {
         try{
             Method method=MineChatroomCleanup.bindingMethod(loader);
             register(id,new Spec(method.getDeclaringClass().getName(),method.getName(),void.class,MineShortcutCleanup.MINE_BEAN),
-                c->{mineChatroom.beforeBind(c.getThisObject());return null;},
+                c->{pageCleanup.relinquishNativeRoot(MineChatroomCleanup.contentView(c.getThisObject()));mineChatroom.beforeBind(c.getThisObject());return null;},
                 (c,r)->{mineChatroom.afterBind(c.getThisObject(),c.getArg(0));return r;});
         }catch(Exception|LinkageError e){
             diagnostics.declared(id,"MineTabFragment.hotBoardBlock -> unique void(MineBean), typed content and outer layout");

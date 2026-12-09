@@ -90,6 +90,7 @@ final class NativePageCleanup {
         return null;
     }
     private final Predicate<String> enabled;
+    private final Predicate<View> dedicated;
     private final BiConsumer<String,String> event;
     private final Consumer<String> observed;
     private final Map<View,Owned> owned=new WeakHashMap<>();
@@ -99,8 +100,8 @@ final class NativePageCleanup {
     private long revision;
     long revision(){return revision;}
     private void visibility(View v,int value){if(v!=null&&v.getVisibility()!=value){v.setVisibility(value);revision++;}}
-    NativePageCleanup(Predicate<String> enabled,BiConsumer<String,String> event,Consumer<String> observed){
-        this.enabled=enabled;this.event=event;this.observed=observed;
+    NativePageCleanup(Predicate<String> enabled,BiConsumer<String,String> event,Consumer<String> observed,Predicate<View> dedicated){
+        this.dedicated=dedicated;this.enabled=enabled;this.event=event;this.observed=observed;
     }
     static Object field(Object owner,String name){return ReflectiveMembers.readField(owner,name);}
     static boolean owner(Object o,String name){if(o==null)return false;for(Class<?> c=o.getClass();c!=null;c=c.getSuperclass())if(c.getName().equals(name))return true;return false;}
@@ -141,7 +142,9 @@ final class NativePageCleanup {
         finish(valid,root);
     }
     void bindMine(View v){applyMine(v,Collections.newSetFromMap(new IdentityHashMap<>()));}
+    boolean dedicatedAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(dedicated.test(p))return true;return false;}
     private void applyMine(View v,Set<View> valid){
+            if(dedicatedAncestor(v))return;
             String dynamic=dynamicRoots.get(v);if(dynamic!=null){apply(dynamic,v,valid);return;}
             String card=cardRole(v);
             if(card!=null){
