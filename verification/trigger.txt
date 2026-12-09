@@ -5,3 +5,4 @@ YCommon 0.2.21 shared status and tools templates verification
 YCommon 0.2.22 complete shared home and status rendering
 YCommon 0.2.25 typed catalog appearance and runtime presentation verification
 YCommon 0.2.26 shared module entry and settings presentation
+YCommon 0.2.29 semantic icons and adaptive app identity verification

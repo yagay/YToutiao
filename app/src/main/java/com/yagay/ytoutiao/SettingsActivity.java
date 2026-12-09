@@ -162,10 +162,10 @@ public final class SettingsActivity extends Activity {
             else catalog.subcategory(page.parent(),page.id(),page.title(),page.summary(),page.icon());
         }
         LinearLayout appearanceGroup=catalog.pageDirectGroup("appearance");addAppearance(appearanceGroup);
-        catalog.searchableAction(appearanceGroup,"action_position","记住上次浏览位置","恢复分类及滚动位置","status",appearance.getBoolean("remember_position",true)?"开启":"关闭",this::configurePosition);
+        catalog.searchableAction(appearanceGroup,"action_position","记住上次浏览位置","恢复分类及滚动位置","history",appearance.getBoolean("remember_position",true)?"开启":"关闭",this::configurePosition);
         LinearLayout entryGroup=catalog.pageDirectGroup("entry");
-        catalog.searchableAction(entryGroup,"action_launcher","隐藏／恢复桌面图标","保留 LSPosed 设置入口","grid","",this::launcherVisibility);
-        catalog.searchableAction(entryGroup,"action_notification","通知栏快捷入口","按需启用","settings","",this::configureNotification);
+        catalog.searchableAction(entryGroup,"action_launcher","隐藏／恢复桌面图标","保留 LSPosed 设置入口","eye-off","",this::launcherVisibility);
+        catalog.searchableAction(entryGroup,"action_notification","通知栏快捷入口","按需启用","bell","",this::configureNotification);
         Map<String,LinearLayout> groups=new LinkedHashMap<>();
         for(var group:SettingsSchema.GROUPS){
             LinearLayout parent=switch(group.layout()){
@@ -177,8 +177,8 @@ public final class SettingsActivity extends Activity {
             renderItems(parent,group.id());
             if(group.id().equals("tabs")){
                 scanStatus=theme.label("打开今日头条首页后自动扫描",12,theme.getSecondary(),false);parent.addView(scanStatus);
-                catalog.searchableAction(parent,"action_tabs","选择隐藏的底部导航","从自动扫描结果选择","grid","",()->chooseScan("tabs"));
-                catalog.searchableAction(parent,"action_refresh_scan","刷新扫描记录","优先读取缓存，Root 为可选备用方式","refresh","",this::refreshScan);
+                catalog.searchableAction(parent,"action_tabs","选择隐藏的底部导航","从自动扫描结果选择","panel-bottom","",()->chooseScan("tabs"));
+                catalog.searchableAction(parent,"action_refresh_scan","刷新扫描记录","优先读取缓存，Root 为可选备用方式","scan","",this::refreshScan);
             }else if(group.id().equals("channels")){
                 catalog.searchableAction(parent,"action_channels","管理频道","隐藏频道或调整顺序","tune","",this::manageChannels);
             }
@@ -216,25 +216,25 @@ public final class SettingsActivity extends Activity {
         catalog.setStatusRefresh(this::refreshStatus);
         var slots=CommonDashboardPages.status(theme,catalog.content(2),rootResult,this::checkRootAccess,moduleVersion,
             "17.6.9 · APK 静态分析参考","Hook 注册不等于实际生效；其他版本动态匹配，未确认能力保留原生行为。",
-            List.of(action("功能检测详情","按状态筛选 · 注册、回调、操作证据及异常","grid",false,this::showDiagnosticStatus),
+            List.of(action("功能检测详情","按状态筛选 · 注册、回调、操作证据及异常","status",false,this::showDiagnosticStatus),
                 action("自动扫描与清理发现","查看原生模型与菜单记录","scan",false,this::showScanEvidence)),
-            List.of(action("导出诊断日志","用于核对运行和失效原因","file",false,this::exportZip)));
+            List.of(action("导出诊断日志","用于核对运行和失效原因","export",false,this::exportZip)));
         statusCards=slots.getCards();rootRow=slots.getRoot();statusClient=slots.getClient();statusCounts=slots.getCounts();recentEvidence=slots.getEvidence();
         showStatusEvidence(List.of(),"尚未收到当前测试快照",false);
         CommonDashboardPages.standardTools(theme,catalog.content(3),"今日头条版本",
-            List.of(action("当前安装版本",statusInstalledVersion+" · "+(statusHostInstalled?statusCompatibility:"未安装或无法读取"),"file",false,null),
-                action("下载正式版","官方站点与应用商店 · 不保证提供参考版本","file",false,this::showHostDownload),
-                action("今日头条应用信息","系统应用管理","status",false,this::openHostInfo)),
-            List.of(action("备份设置","","file",false,()->chooseBackup(false)),
-                action("恢复设置","导入前预览差异","refresh",false,()->chooseBackup(true)),
-                action("恢复默认设置","重置模块功能配置","refresh",true,this::resetSettings)),
-            List.of(action("导出诊断日志","ZIP · Hook 与运行日志","file",false,this::exportZip),
-                action("诊断设置","详细命中日志与异常自动修复","tune",false,()->catalog.openCategory("diagnostic")),
-                action("开始新的诊断测试","重置本次检测计数","refresh",false,this::clearDiagnostics)),
-            List.of(action("YToutiao 项目","查看源码、问题反馈及发布信息","file",false,()->openExternal("https://github.com/yagay/YToutiao")),
-                action("检查模块更新","公开正式 Release","refresh",false,this::checkModuleUpdate)),
+            List.of(action("当前安装版本",statusInstalledVersion+" · "+(statusHostInstalled?statusCompatibility:"未安装或无法读取"),"info",false,null),
+                action("下载正式版","官方站点与应用商店 · 不保证提供参考版本","download",false,this::showHostDownload),
+                action("今日头条应用信息","系统应用管理","info",false,this::openHostInfo)),
+            List.of(action("备份设置","","archive",false,()->chooseBackup(false)),
+                action("恢复设置","导入前预览差异","restore",false,()->chooseBackup(true)),
+                action("恢复默认设置","重置模块功能配置","reset",true,this::resetSettings)),
+            List.of(action("导出诊断日志","ZIP · Hook 与运行日志","export",false,this::exportZip),
+                action("诊断设置","详细命中日志与异常自动修复","scan",false,()->catalog.openCategory("diagnostic")),
+                action("开始新的诊断测试","重置本次检测计数","reset",false,this::clearDiagnostics)),
+            List.of(action("YToutiao 项目","查看源码、问题反馈及发布信息","code",false,()->openExternal("https://github.com/yagay/YToutiao")),
+                action("检查模块更新","公开正式 Release","update",false,this::checkModuleUpdate)),
             List.of(action("重新启动今日头条","需要 Root，不清除账号或缓存","refresh",true,this::restartHost),
-                action("强制停止今日头条","停止进程，不清除账号或缓存","status",true,()->stopHost(false))),List.of());
+                action("强制停止今日头条","停止进程，不清除账号或缓存","power",true,()->stopHost(false))),List.of());
     }
     private void refreshStatus(){
         refreshConnection();

@@ -8,9 +8,9 @@ final class SettingsSchema {
     record Group(String id,String page,String title,Layout layout){}
     record Item(String group,String key,Kind kind,String title){}
     static final List<Page> PAGES=List.of(
-        new Page("ads","","广告清理","信息流、开屏、文章、短视频与搜索广告","shield","内容与清理"),
+        new Page("ads","","广告清理","信息流、开屏、文章、短视频与搜索广告","shield-off","内容与清理"),
         new Page("content","","内容过滤","内容类型、推荐卡片、关键词与作者","filter","内容与清理"),
-        new Page("interface","","界面清理","首页、导航、评论、搜索、播放及我的页面","grid","内容与清理"),
+        new Page("interface","","界面清理","首页、导航、评论、搜索、播放及我的页面","eye-off","内容与清理"),
         new Page("playback","","播放增强","后台、系统媒体、手势、倍速与小窗","play","播放与阅读"),
         new Page("reading","","阅读增强","文章、评论与网页文字选择","book","播放与阅读"),
         new Page("module","","模块设置","外观、入口及诊断设置","settings","模块与工具"),
@@ -21,9 +21,9 @@ final class SettingsSchema {
         new Page("videoCleanup","interface","播放界面清理","问卷、商城、相关推荐与引导","video",""),
         new Page("mine","interface","我的页面","个人资料、快捷入口、动态卡片及作品","user",""),
         new Page("hostSettings","interface","官方设置页面","显示、阅读、播放、通知与其他设置","tune",""),
-        new Page("appearance","module","模块外观","主题、配色、界面密度及浏览位置","display",""),
-        new Page("entry","module","模块入口","桌面图标及通知栏快捷入口","grid",""),
-        new Page("diagnostic","module","诊断设置","功能检测与自动修复","status","")
+        new Page("appearance","module","模块外观","主题、配色、界面密度及浏览位置","palette",""),
+        new Page("entry","module","模块入口","桌面图标及通知栏快捷入口","bell",""),
+        new Page("diagnostic","module","诊断设置","功能检测与自动修复","scan","")
     );
     static final List<Group> GROUPS=List.of(
         new Group("adPolicy","ads","",Layout.DIRECT),
@@ -252,9 +252,36 @@ final class SettingsSchema {
         return List.copyOf(keys);
     }
     static List<String> checkboxKeys(){return countedCleanup();}
-    static String groupIcon(Group group){return switch(group.page()){
-        case "ads"->"shield";case "content"->"filter";case "mine"->"user";
-        case "hostSettings"->"tune";default->"grid";
+    static String groupIcon(Group group){return switch(group.id()){
+        case "adPolicy"->"shield";
+        case "ads"->"shield-off";
+        case "searchAds"->"search";
+        case "videoAds"->"video";
+        case "policy"->"filter";
+        case "content"->"filter";
+        case "cards"->"layers";
+        case "keywords"->"text";
+        case "tabs"->"panel-bottom";
+        case "channels"->"menu";
+        case "homeCleanup"->"home";
+        case "commentCleanup"->"message-circle";
+        case "searchCleanup"->"search";
+        case "videoCleanup"->"video";
+        case "mine"->"megaphone";
+        case "mineTop"->"user";
+        case "mineCards"->"grid";
+        case "mineContent"->"filter";
+        case "hostSettings"->"display";
+        case "hostPlaybackSettings"->"play";
+        case "hostAccountSettings"->"shield";
+        case "hostSettingsOther"->"tune";
+        case "related"->"book";
+        case "playback"->"headphones";
+        case "video"->"play";
+        case "gestures"->"hand";
+        case "reading"->"text";
+        case "debug"->"scan";
+        default->"help";
     };}
     static Map<String,List<String>> dependencies(){
         Map<String,List<String>> out=new LinkedHashMap<>();
