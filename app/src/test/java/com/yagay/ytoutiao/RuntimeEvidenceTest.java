@@ -21,4 +21,11 @@ public class RuntimeEvidenceTest {
         assertNull(RuntimeEvidence.create(report(stamp,"DISABLED","bad epoch",true),new long[]{1,2}));
         assertNull(RuntimeEvidence.create(report(System.currentTimeMillis()+600000,"DISABLED","initial",true),new long[]{1,2}));
     }
+    @Test public void onlyAllowlistedRouteCountersCrossProvider(){
+        var next=RuntimeEvidence.create(report(System.currentTimeMillis(),"DISABLED","initial",true)
+            +"\n[chatroom-trace]\ncontainer_calls=3\nverified_carousel_removal=1\nheader_match=0\nunknown_private=9\ncount_error=-1\n",
+            new long[]{17695,123});
+        assertNotNull(next);
+        assertEquals(java.util.Map.of("container_calls",3L,"verified_carousel_removal",1L,"header_match",0L),next.chatroomTrace());
+    }
 }

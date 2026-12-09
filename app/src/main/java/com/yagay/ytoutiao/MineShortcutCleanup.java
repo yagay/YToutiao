@@ -94,7 +94,7 @@ final class MineShortcutCleanup {
         if(!main()||!(target instanceof View v)||!scoped(v))return;
         Binding binding=bindings.get(v);if(binding==null||binding.removed().isEmpty())return;
         if(!reapply(v))return;
-        binding.removed().forEach((key,n)->event.accept(key+":hidden","native shortcut section count="+n));
+        binding.removed().forEach((key,n)->{event.accept(key+":hidden","native shortcut section count="+n);if("mine_chatroom".equals(key))event.accept("mine:chatroom-shortcut-hidden","native signpost");});
     }
     boolean reapply(View v){
         Binding b=bindings.get(v);

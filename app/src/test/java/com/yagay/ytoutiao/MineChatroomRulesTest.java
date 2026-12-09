@@ -19,4 +19,12 @@ public class MineChatroomRulesTest {
         assertTrue(MineChatroomRules.filter(original,MineChatroomRules::matches,false,true).isEmpty());
         assertTrue(MineChatroomRules.filter(java.util.List.of("头条聊天室"),MineChatroomRules::matches,true,false).isEmpty());
     }
+    @Test public void actualAdapterMustExcludeChatroomAndEmptyContainerMustCollapse(){
+        assertTrue(MineChatroomRules.confirmRemoval(3,3,0,true,false,false));
+        assertFalse(MineChatroomRules.confirmRemoval(3,3,1,true,false,false));
+        assertFalse(MineChatroomRules.confirmRemoval(3,4,0,true,false,false));
+        assertFalse(MineChatroomRules.confirmRemoval(0,0,0,true,false,false));
+        assertTrue(MineChatroomRules.confirmRemoval(0,0,0,true,false,true));
+        assertFalse(MineChatroomRules.confirmRemoval(0,1,0,false,true,true));
+    }
 }

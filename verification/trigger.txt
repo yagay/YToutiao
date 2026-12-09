@@ -1,1 +1,1 @@
-0.22.2 — filter actual carousel card model and keep independent HotBoard route
+0.22.3 — verify actual carousel model list and export scoped trace counters

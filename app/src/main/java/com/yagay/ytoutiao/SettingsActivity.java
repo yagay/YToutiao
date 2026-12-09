@@ -33,7 +33,7 @@ public final class SettingsActivity extends Activity {
         });
         return updater;
     }
-    private String moduleVersion="0.22.2-carousel";
+    private String moduleVersion="0.22.3-carousel-verify";
     private CommonSettingsRow rootRow;
     private LinearLayout statusClient,statusCounts,recentEvidence;
     private CommonDashboardCards statusCards;
@@ -144,7 +144,7 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
-        moduleVersion="0.22.2-carousel";
+        moduleVersion="0.22.3-carousel-verify";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -814,6 +814,9 @@ public final class SettingsActivity extends Activity {
                     StringBuilder b=new StringBuilder("Module-side validated host evidence\ncheckpoint="+snapshot.time()+"\nepoch="+snapshot.epoch()+"\n");
                     for(var row:snapshot.rows())b.append(row.key()).append('\t').append(row.state()).append('\t').append(row.counters()).append('\n');
                     cached=b.toString();
+                    StringBuilder trace=new StringBuilder("Chatroom route-specific counters (not visible-effect proof)\n");
+                    for(var e:new java.util.TreeMap<>(snapshot.chatroomTrace()).entrySet())trace.append(e.getKey()).append('=').append(e.getValue()).append('\n');
+                    report.put("host/chatroom-trace.txt",snapshot.chatroomTrace().isEmpty()?"No route-specific trace in this snapshot.\n":trace.toString());
                     report.put("host/received-evidence.json",RuntimeEvidence.encode(snapshot));
                 }else cached="Received host evidence belongs to a different test epoch.\n";
             }catch(Exception|LinkageError e){cached+="Read status: "+e.getClass().getSimpleName()+"\n";}
@@ -831,7 +834,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.22.2-carousel\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.22.3-carousel-verify\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;

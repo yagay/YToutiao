@@ -111,7 +111,7 @@ final class NativePageCleanup {
         valid.add(v);
         if(v.getVisibility()!=View.GONE){
             if(o==null)owned.put(v,new Owned(key,v.getVisibility()));
-            v.setVisibility(View.GONE);event.accept(key+":hidden","APK-native view");
+            v.setVisibility(View.GONE);event.accept(key+":hidden","APK-native view");if("mine_chatroom".equals(key))event.accept("mine:chatroom-native-view-hidden","native scoped view");
         }
     }
     private static boolean descendant(View child,View parent){

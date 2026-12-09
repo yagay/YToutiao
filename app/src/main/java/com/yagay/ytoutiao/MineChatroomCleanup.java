@@ -88,6 +88,7 @@ final class MineChatroomCleanup {
             if(entry.baseline==null)entry.baseline=root.getVisibility();
             root.setVisibility(View.GONE);
             event.accept("mine_chatroom:hidden","complete native HotBoardBlock container");
+            event.accept("mine:chatroom-hotboard-hidden","native hotboard");
         }
     }
     private static void restore(View root,Entry entry){

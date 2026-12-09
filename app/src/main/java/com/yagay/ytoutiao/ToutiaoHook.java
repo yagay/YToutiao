@@ -133,7 +133,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.1-bootstrap · "+stage;
+        String message="0.22.3-carousel-verify · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -286,7 +286,12 @@ public final class ToutiaoHook extends XposedModule {
         for(String key:Rules.FLAGS)configuration.put(key,flag(key));
         var registry=engine.snapshots();String registrationSummary=engine.summary(),physicalSummary=dispatch.summary();
         diagnostics.syncRegistry(registry);
-        return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary)+scanInventory.diagnosticReport();
+        StringBuilder trace=new StringBuilder("\n[chatroom-trace]\n");
+        for(var entry:RuntimeEvidence.CHATROOM_EVENTS.entrySet()){
+            AtomicInteger n=counts.get(entry.getValue());
+            trace.append(entry.getKey()).append('=').append(n==null?0:Math.max(0,n.get())).append('\n');
+        }
+        return diagnostics.report(key->Boolean.TRUE.equals(configuration.get(key)),epoch,registrationSummary,physicalSummary)+scanInventory.diagnosticReport()+trace;
     }
     private record Spec(String owner,String name,Class<?> result,String... params){
         DynamicHookResolver.Contract contract(){return new DynamicHookResolver.Contract(owner,name,result,params);}
@@ -450,6 +455,8 @@ public final class ToutiaoHook extends XposedModule {
             c->{List<?> filtered=mineCarousel.prepare(c.getThisObject(),c.getArg(0),c.getArg(1));
                 if(filtered==null)return null;Object[] args=c.getArgs().toArray();args[0]=filtered;return args;},
             (c,r)->{mineCarousel.after(c.getThisObject());pageCleanup.refresh();return r;});
+        register("mine:carousel-adapter",new Spec(MineCarouselCleanup.ADAPTER,"submit",void.class,"java.util.List",MineShortcutCleanup.MINE_BEAN),
+            null,(c,r)->{mineCarousel.adapterAfter(c.getThisObject());return r;});
         register("mine:carousel-header",new Spec("com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselCardHeaderView","bind",void.class,
             "java.lang.String","java.lang.String","android.view.View$OnClickListener","android.view.View$OnClickListener"),
             null,(c,r)->{if(c.getArg(0) instanceof String title&&MineChatroomRules.matches(title)){scanInventory.observed("mine_chatroom");event("mine:chatroom-carousel-header","native carousel header matched");}return r;});

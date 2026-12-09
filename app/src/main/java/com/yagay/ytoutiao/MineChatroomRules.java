@@ -16,4 +16,11 @@ final class MineChatroomRules {
         for(T item:source)if(!all&&!(chatroom&&matches.test(item)))result.add(item);
         return result.size()==source.size()?source:result;
     }
+    static boolean confirmRemoval(int expected,int actual,int rooms,boolean chatroom,boolean all,boolean gone){
+        if(expected<0||actual<0||rooms<0||rooms>actual||actual>expected)return false;
+        if(chatroom&&rooms!=0)return false;
+        if(all&&actual!=0)return false;
+        // Empty native carousel must be GONE, not merely an empty adapter with reserved space.
+        return actual!=0||gone;
+    }
 }
