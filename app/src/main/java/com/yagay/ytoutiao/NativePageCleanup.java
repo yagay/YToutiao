@@ -90,7 +90,7 @@ final class NativePageCleanup {
         valid.add(v);
         if(v.getVisibility()==View.VISIBLE){
             if(o==null)owned.put(v,new Owned(key,View.VISIBLE));
-            v.setVisibility(View.GONE);event(key+":hidden","APK-native view");
+            v.setVisibility(View.GONE);event.accept(key+":hidden","APK-native view");
         }
     }
     private static boolean descendant(View child,View parent){
@@ -217,7 +217,7 @@ final class NativePageCleanup {
             }
             for(var e:extras.entrySet())if(e.getValue().size()==1){String key=PageCleanupRules.settings(e.getKey(),custom);if(key!=null)apply(key,e.getValue().get(0),valid);}
             finish(valid);cleanupGroups(scroll);return true;
-        }catch(Exception|LinkageError e){event("page-cleanup:native-error",e.getClass().getSimpleName());restoreAll();return false;}
+        }catch(Exception|LinkageError e){event.accept("page-cleanup:native-error",e.getClass().getSimpleName());restoreAll();return false;}
     }
     private void cleanupGroups(View scroll){
         Set<View> keep=Collections.newSetFromMap(new IdentityHashMap<>());

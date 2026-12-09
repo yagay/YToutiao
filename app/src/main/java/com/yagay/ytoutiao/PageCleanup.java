@@ -45,7 +45,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
     }
     private void schedule(){
         if(queued||busy||failures>=3||decor.get()==null)return;queued=true;
-        main.postDelayed(()->{queued=false;if(busy||failures>=3)return;busy=true;try{scan();failures=0;}catch(RuntimeException|LinkageError e){event("page-cleanup:error",e.getClass().getSimpleName());if(++failures>=3)restoreAll();}finally{busy=false;}},120);
+        main.postDelayed(()->{queued=false;if(busy||failures>=3)return;busy=true;try{scan();failures=0;}catch(RuntimeException|LinkageError e){event.accept("page-cleanup:error",e.getClass().getSimpleName());if(++failures>=3)restoreAll();}finally{busy=false;}},120);
     }
     private static String label(View v){
         String text=v instanceof TextView t?PageCleanupRules.normalize(t.getText()):"";
@@ -97,7 +97,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             if(previous!=null){if(previous.key().equals(key)&&previous.label().get()==v&&previous.text().equals(t)){valid.add(target);if(target.getVisibility()==View.VISIBLE)target.setVisibility(View.GONE);}continue;}
             if(target.getVisibility()!=View.VISIBLE)continue;
             valid.add(target);owned.put(target,new Owned(key,target.getVisibility(),new WeakReference<>(v),t));
-            target.setVisibility(View.GONE);event(key+":hidden","scoped exact-label row");
+            target.setVisibility(View.GONE);event.accept(key+":hidden","scoped exact-label row");
         }
         for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}
     }
