@@ -6,6 +6,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import com.yagay.xhongguo.ui.CommonDetailDialogs;
+import com.yagay.xhongguo.ui.CommonDashboardCards;
 import com.yagay.xhongguo.ui.CommonSettingsRow;
 import com.yagay.hook.CommonFeatureReport;
 
@@ -32,9 +33,12 @@ public final class SettingsActivity extends Activity {
         });
         return updater;
     }
-    private String moduleVersion="0.20.0-home";
+    private String moduleVersion="0.21.0-dashboard";
     private CommonSettingsRow rootRow;
-    private TextView evidenceSummary;
+    private LinearLayout statusClient,statusCounts,recentEvidence;
+    private CommonDashboardCards statusCards;
+    private String statusInstalledVersion,statusCompatibility;
+    private boolean statusHostInstalled;
     private boolean evidenceReading,evidencePending,evidenceOpenPending,observingEvidence;
     private RuntimeEvidence.Snapshot currentEvidence;
     private final android.database.ContentObserver evidenceObserver=new android.database.ContentObserver(new Handler(Looper.getMainLooper())){
@@ -111,7 +115,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("include_root",includeRoot);super.onSaveInstanceState(b);}
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private void render(){
-        switches.clear();inputs.clear();settingTitles.clear();settingPages.clear();pageNames.clear();scanStatus=null;rootRow=null;evidenceSummary=null;currentEvidence=null;
+        switches.clear();inputs.clear();settingTitles.clear();settingPages.clear();pageNames.clear();scanStatus=null;rootRow=null;statusClient=null;statusCounts=null;recentEvidence=null;statusCards=null;currentEvidence=null;
         prefs=null;boundService=null;
         initialValues=confirmedValues.isEmpty()?SettingsTransfer.defaults():new LinkedHashMap<>(confirmedValues);
         try{
@@ -137,7 +141,7 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
-        moduleVersion="0.20.0-home";
+        moduleVersion="0.21.0-dashboard";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -174,32 +178,9 @@ public final class SettingsActivity extends Activity {
                 catalog.searchableAction(parent,"action_channels","管理频道","隐藏频道或调整顺序","tune","",this::manageChannels);
             }
         }
-        label(catalog.content(2),"展示最近的运行证据，不代表进程此刻仍在线。",12);
-        LinearLayout device=catalog.directGroup(2,"设备与模块");
-        rootRow=new CommonSettingsRow(theme,"Root 权限",false,theme.getCompact(),false);
-        rootRow.value(rootResult);rootRow.getRow().setOnClickListener(v->checkRootAccess());device.addView(rootRow.getRow());
-        line(device,"模块版本",moduleVersion,"file","",false,null);
-        line(device,"当前安装版本",installed,"status","",false,null);
-        LinearLayout evidence=catalog.directGroup(2,"客户端运行状态");
-        evidenceSummary=theme.label("尚未读取功能检测快照",14,theme.getSecondary(),false);
-        evidence.addView(evidenceSummary);
-        line(evidence,"功能检测详情","自动同步最近快照；不可用时可选 Root","grid","",false,this::showDiagnosticStatus);
-        line(evidence,"自动扫描与清理发现","查看已发现的原生模型与菜单记录","scan","",false,this::showScanEvidence);
-        // Runtime evidence lives in Status; diagnostic configuration lives in Features. Export lives in Tools.
-        LinearLayout compatible=catalog.directGroup(3,"应用与更新");
-        line(compatible,"今日头条应用信息","系统应用管理","status","",false,this::openHostInfo);
-        LinearLayout backup=catalog.directGroup(3,"配置管理");
-        line(backup,"备份设置","","file","",false,()->chooseBackup(false));
-        line(backup,"恢复设置","导入前预览差异","refresh","",false,()->chooseBackup(true));
-        line(backup,"恢复默认设置","重置模块功能配置","refresh","",true,this::resetSettings);
-        LinearLayout tools=catalog.directGroup(3,"诊断工具");
-        line(tools,"导出诊断日志","ZIP · Hook 与运行日志","file","",false,this::exportZip);
-        line(tools,"开始新的诊断测试","","refresh","",false,this::clearDiagnostics);
-        line(compatible,"检查模块更新","公开正式 Release","refresh","",false,this::checkModuleUpdate);
-        LinearLayout host=catalog.directGroup(3,"进程管理");
-        // Opening the host belongs on Home; stop/restart belongs here.
-        line(host,"重新启动今日头条","需要 Root，不清除账号或缓存","refresh","",true,this::restartHost);
-        line(host,"强制停止今日头条","停止进程，不清除账号或缓存","status","",true,()->stopHost(false));
+        statusInstalledVersion=installed;statusHostInstalled=hostInstalled;
+        statusCompatibility=referenceMatch?"APK 静态分析参考版本 · 真机待验证":"其他版本 · 动态适配待验证";
+        renderStatusTools();
         for(var group:SettingsSchema.GROUPS){
             List<String> keys=new ArrayList<>();
             for(var item:SettingsSchema.items(group.id()))if(SettingsSchema.CLEANUP.contains(item.key()))keys.add(item.key());
@@ -221,7 +202,92 @@ public final class SettingsActivity extends Activity {
         if(!catalog.registeredSettingKeys().equals(SettingsSchema.visibleKeys())||!catalog.unreachableSettingKeys().isEmpty())throw new IllegalStateException("Settings page reachability mismatch");
         var owner=boundService;catalog.setWriteGuard(()->owner!=null&&owner==ToutiaoApp.service);
         catalog.onRetrySave(this::save);catalog.setOnDraftChanged(this::save);listenPreferences();readRuntimeEvidence(false);
-        label(catalog.content(2),"更改后自动保存。Hook 注册不等于已实际生效，新增功能仍需真机验证。",12);
+
+    }
+    private void renderStatusTools(){
+        catalog.setStatusRefresh(this::refreshStatus);
+        statusCards=new CommonDashboardCards(theme,catalog.content(2));
+        statusCards.note("展示最近运行证据，不代表进程此刻仍在线。");
+        LinearLayout device=statusCards.section("设备与模块");
+        rootRow=new CommonSettingsRow(theme,"Root 权限",false,theme.getCompact(),false);
+        rootRow.value(rootResult);rootRow.getRow().setOnClickListener(v->checkRootAccess());device.addView(rootRow.getRow());
+        statusCards.action(device,"模块版本",moduleVersion,"file",false,null);
+        statusCards.action(device,"参考适配版本","17.6.9 · APK 静态分析参考","status",false,null);
+        statusCards.action(device,"验证说明","Hook 注册不等于实际生效；其他版本动态匹配，未确认能力保留原生行为。","file",false,null);
+        LinearLayout client=statusCards.section("客户端运行状态");
+        statusClient=theme.column();client.addView(statusClient);
+        statusCounts=theme.column();client.addView(statusCounts);
+        statusCards.action(client,"功能检测详情","按状态筛选 · 注册、回调、操作证据及异常","grid",false,this::showDiagnosticStatus);
+        statusCards.action(client,"自动扫描与清理发现","查看原生模型与菜单记录","scan",false,this::showScanEvidence);
+        recentEvidence=statusCards.section("最近运行证据");
+        showStatusEvidence(List.of(),"尚未收到当前测试快照",false);
+        statusCards.action(statusCards.section("诊断"),"导出诊断日志","用于核对运行和失效原因","file",false,this::exportZip);
+
+        CommonDashboardCards tools=new CommonDashboardCards(theme,catalog.content(3));
+        LinearLayout version=tools.section("今日头条版本");
+        tools.action(version,"当前安装版本",statusInstalledVersion+" · "+(statusHostInstalled?statusCompatibility:"未安装或无法读取"),"file",false,null);
+        tools.action(version,"下载正式版","官方站点与应用商店 · 不保证提供参考版本","file",false,this::showHostDownload);
+        tools.action(version,"今日头条应用信息","系统应用管理","status",false,this::openHostInfo);
+        LinearLayout config=tools.section("配置管理");
+        tools.action(config,"备份设置","","file",false,()->chooseBackup(false));
+        tools.action(config,"恢复设置","导入前预览差异","refresh",false,()->chooseBackup(true));
+        tools.action(config,"恢复默认设置","重置模块功能配置","refresh",true,this::resetSettings);
+        LinearLayout diagnostic=tools.section("诊断工具");
+        tools.action(diagnostic,"导出诊断日志","ZIP · Hook 与运行日志","file",false,this::exportZip);
+        tools.action(diagnostic,"诊断设置","详细命中日志与异常自动修复","tune",false,()->catalog.openCategory("diagnostic"));
+        tools.action(diagnostic,"开始新的诊断测试","重置本次检测计数","refresh",false,this::clearDiagnostics);
+        LinearLayout support=tools.section("关于与支持");
+        tools.action(support,"YToutiao 项目","查看源码、问题反馈及发布信息","file",false,()->openExternal("https://github.com/yagay/YToutiao"));
+        tools.action(support,"检查模块更新","公开正式 Release","refresh",false,this::checkModuleUpdate);
+        LinearLayout process=tools.section("进程管理");
+        tools.action(process,"重新启动今日头条","需要 Root，不清除账号或缓存","refresh",true,this::restartHost);
+        tools.action(process,"强制停止今日头条","停止进程，不清除账号或缓存","status",true,()->stopHost(false));
+    }
+    private void refreshStatus(){
+        refreshConnection();
+        readScan(false,null);
+        readRuntimeEvidence(false);
+    }
+    private void openExternal(String url){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url)));}
+        catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}
+    }
+    private void showHostDownload(){
+        com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext())
+            .setTitle("下载今日头条正式版")
+            .setMessage("参考适配版本：17.6.9（静态分析）。官网和应用商店可能提供更新版本；不保证能够下载指定历史版本。仅打开外部发布渠道，不转存 APK。")
+            .setItems(new String[]{"今日头条官网","小米应用商店（今日头条）"},(d,index)->openExternal(index==0?"https://www.toutiao.com/":"https://app.mi.com/details?id=com.ss.android.article.news"))
+            .setNegativeButton("关闭",null),theme);
+    }
+    private static String evidenceGroup(String key){
+        if(DiagnosticCatalog.POLICIES.contains(key))return "模块与配置";
+        if(key.equals("system_media")||key.startsWith("background_")||key.equals("window_all_pages"))return "系统媒体与后台播放";
+        if(key.startsWith("gesture_")||key.startsWith("default_speed")||key.equals("video_no_auto_next")||key.equals("search_autoplay"))return "播放与原生接口";
+        if(key.startsWith("mine_")||key.startsWith("settings_")||key.equals("tabs_enabled")||key.startsWith("channel"))return "界面与原生菜单";
+        if(key.startsWith("read_")||key.equals("search_web_select"))return "阅读与文本选择";
+        return "广告与内容过滤";
+    }
+    private static String evidenceDescription(CommonFeatureReport.Row row){
+        var n=row.counters();
+        return "注册 "+n.getOrDefault("registered",0L)+" · 未匹配 "+n.getOrDefault("missing",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)+" · 隔离 "+n.getOrDefault("isolated",0L);
+    }
+    private void showStatusEvidence(List<CommonFeatureReport.Row> rows,String stamp,boolean observed){
+        if(statusCards==null||statusClient==null||statusCounts==null||recentEvidence==null)return;
+        statusClient.removeAllViews();
+        statusCards.clientSummary(statusClient,"今日头条",ScanTransport.HOST,statusHostInstalled,statusInstalledVersion,statusCompatibility,
+            observed?"有运行记录 · "+stamp:"Hook 待验证",prefs!=null,observed);
+        statusCounts.removeAllViews();
+        Map<String,Integer> counts=new LinkedHashMap<>();
+        Map<String,List<CommonDetailDialogs.Detail>> groups=new LinkedHashMap<>();
+        for(String title:List.of("模块与配置","播放与原生接口","系统媒体与后台播放","界面与原生菜单","广告与内容过滤","阅读与文本选择"))groups.put(title,new ArrayList<>());
+        for(var row:rows){
+            String state=stateTitle(row.state());counts.merge(state,1,Integer::sum);
+            groups.get(evidenceGroup(row.key())).add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),evidenceDescription(row)));
+        }
+        statusCards.statusCounts(statusCounts,counts,rows.isEmpty()?stamp:"最近记录："+stamp+" · "+rows.size()+" 项");
+        List<CommonDashboardCards.EvidenceGroup> sections=new ArrayList<>();
+        groups.forEach((title,entries)->sections.add(new CommonDashboardCards.EvidenceGroup(title,entries)));
+        statusCards.evidenceGroups(recentEvidence,sections);
     }
     private void label(LinearLayout p,String text,int size){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(theme.getText());t.setPadding(0,dp(8),0,dp(8));p.addView(t);}
     @Override public void onBackPressed(){if(catalog==null||!catalog.back())super.onBackPressed();}
@@ -674,7 +740,7 @@ public final class SettingsActivity extends Activity {
                     if(show)presentEvidence(currentEvidence.rows(),currentEvidence.time(),true);
                 }else{
                     currentEvidence=null;
-                    if(evidenceSummary!=null)evidenceSummary.setText("尚未收到当前测试快照");
+                    showStatusEvidence(List.of(),"尚未收到当前测试快照",false);
                     for(String key:Rules.FLAGS){catalog.featureEvidence(key,"");catalog.setAvailability(key,com.yagay.common.CommonSettingRules.Availability.UNKNOWN);}
                     catalog.refreshEvidence();
                     if(show)readRootDiagnostic();
@@ -685,22 +751,19 @@ public final class SettingsActivity extends Activity {
     }
     private void showDiagnosticStatus(){if(prefs==null){readRootDiagnostic();return;}readRuntimeEvidence(true);}
     private void presentEvidence(List<CommonFeatureReport.Row> rows,long time,boolean show){
-        List<CommonDetailDialogs.Detail> details=new ArrayList<>();Map<String,Integer> counts=new LinkedHashMap<>();
+        List<CommonDetailDialogs.Detail> details=new ArrayList<>();
         for(var row:rows){
-            String state=stateTitle(row.state());counts.merge(state,1,Integer::sum);
+            String state=stateTitle(row.state());
             catalog.featureEvidence(row.key(),"最近检测："+state);
             // A missing match or disabled feature is not proof of incompatibility.
             catalog.setAvailability(row.key(),switch(row.state()){
                 case "ISOLATED","ERROR_NO_CHANGE_EVIDENCE","UNMATCHED_OR_REGISTRATION_FAILED"->com.yagay.common.CommonSettingRules.Availability.PARTIAL;
                 default->com.yagay.common.CommonSettingRules.Availability.UNKNOWN;
             });
-            Map<String,Long> n=row.counters();
-            details.add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),
-                "注册 "+n.getOrDefault("registered",0L)+" · 回调 "+n.getOrDefault("callbacks",0L)+" · 操作证据 "+n.getOrDefault("change_evidence",0L)+" · 异常 "+n.getOrDefault("errors",0L)));
+            details.add(new CommonDetailDialogs.Detail(state,settingTitles.getOrDefault(row.key(),row.key()),evidenceDescription(row)));
         }
-        StringJoiner summary=new StringJoiner(" · ");counts.forEach((key,count)->summary.add(key+" "+count));
         String stamp=time>0?new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new Date(time)):"手动读取";
-        if(evidenceSummary!=null)evidenceSummary.setText("最近记录："+stamp+"\n"+summary);
+        showStatusEvidence(rows,stamp,true);
         catalog.refreshEvidence();
         catalog.updateDashboardStatus("今日头条","有运行记录 · "+stamp,prefs!=null,true);
         if(show)CommonDetailDialogs.details(theme,"功能检测 · "+rows.size()+" 项","最近快照："+stamp+"。不代表当前进程在线，也不代表实际可见效果。",details,true);
@@ -716,7 +779,7 @@ public final class SettingsActivity extends Activity {
                     runOnUiThread(()->{
                         if(isFinishing()||isDestroyed())return;
                         if(!epoch.equals(diagnosticEpoch()))return;
-                        if(rows.isEmpty()){if(evidenceSummary!=null)evidenceSummary.setText("未取得当前测试快照");Toast.makeText(this,"未取得有效诊断快照，请检查 Root 或先打开头条",Toast.LENGTH_LONG).show();return;}
+                        if(rows.isEmpty()){showStatusEvidence(List.of(),"未取得当前测试快照",false);Toast.makeText(this,"未取得有效诊断快照，请检查 Root 或先打开头条",Toast.LENGTH_LONG).show();return;}
                         presentEvidence(rows,0,true);
                     });
                 },"YToutiao-status").start();
@@ -752,7 +815,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.20.0-home\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.21.0-dashboard\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;
