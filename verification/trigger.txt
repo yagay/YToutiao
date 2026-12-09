@@ -1,1 +1,1 @@
-0.22.7 — common catalog presentation and reorganized cleanup settings
+0.22.8 — early config, scoped native binding, bounded first-frame protection

@@ -10,14 +10,15 @@ final class NativeVisibility {
     private final Consumer<String> observed;
     private final BiConsumer<String,String> event;
     private final Map<View,Entry> views=new WeakHashMap<>();
-    private final Set<View> dynamicViews=Collections.newSetFromMap(new WeakHashMap<>());
-    private final View.OnLayoutChangeListener dynamicLayout;
+    private final com.yagay.hook.CommonVisibilityGuard guard;
     private static final class Entry{
         final String key;Integer baseline;
         Entry(String key){this.key=key;}
     }
-    NativeVisibility(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){this.enabled=enabled;this.observed=observed;this.event=event;
-        dynamicLayout=(v,l,t,r,b,ol,ot,or,ob)->{Entry e=views.get(v);if(e!=null&&v.isAttachedToWindow()&&this.enabled.test(e.key)&&v.getVisibility()!=View.GONE)apply(v,e);};
+    NativeVisibility(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,com.yagay.hook.CommonVisibilityGuard guard){this.enabled=enabled;this.observed=observed;this.event=event;this.guard=guard;}
+    private boolean enforce(View v){
+        Entry e=views.get(v);if(e==null)return false;
+        int old=v.getVisibility();apply(v,e);return old!=v.getVisibility();
     }
     void beforeBind(View v){if(v==null||Looper.myLooper()!=Looper.getMainLooper())return;Entry e=views.get(v);if(e!=null)restore(v,e);}
     void bind(String key,View v){
@@ -29,10 +30,10 @@ final class NativeVisibility {
         }
         if(v.getVisibility()==View.VISIBLE)observed.accept(key);
         apply(v,entry);
+        if(enabled.test(key))guard.watch(v,this::enforce);else guard.unwatch(v);
     }
     void bindDynamic(String key,View v){
         if(v==null||Looper.myLooper()!=Looper.getMainLooper())return;
-        if(dynamicViews.add(v))v.addOnLayoutChangeListener(dynamicLayout);
         bind(key,v);
     }
     private void apply(View v,Entry e){
@@ -50,8 +51,8 @@ final class NativeVisibility {
         if(Looper.myLooper()!=Looper.getMainLooper())return;
         for(var item:new ArrayList<>(views.entrySet())){
             View v=item.getKey();Entry e=item.getValue();if(v==null)continue;
-            if(!enabled.test(e.key))restore(v,e);
-            else if(v.isAttachedToWindow())apply(v,e);
+            if(!enabled.test(e.key)){guard.unwatch(v);restore(v,e);}
+            else{apply(v,e);guard.watch(v,this::enforce);}
         }
     }
 }

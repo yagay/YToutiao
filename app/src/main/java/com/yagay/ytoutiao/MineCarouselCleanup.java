@@ -14,11 +14,12 @@ final class MineCarouselCleanup {
     private final Consumer<String> observed;
     private final BiConsumer<String,String> event;
     private final Supplier<DynamicHookResolver> resolver;
+    private final com.yagay.hook.CommonVisibilityGuard guard;
     private final Map<View,Binding> bindings=new WeakHashMap<>();
     private final Map<View,Integer> visibility=new WeakHashMap<>();
     private record Binding(List<?> original,Object bean,boolean hidden){}
-    MineCarouselCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,Supplier<DynamicHookResolver> resolver){
-        this.enabled=enabled;this.observed=observed;this.event=event;this.resolver=resolver;
+    MineCarouselCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,Supplier<DynamicHookResolver> resolver,com.yagay.hook.CommonVisibilityGuard guard){
+        this.guard=guard;this.enabled=enabled;this.observed=observed;this.event=event;this.resolver=resolver;
     }
     private static boolean main(){return Looper.myLooper()==Looper.getMainLooper();}
     private boolean hidden(){return MineChatroomRules.hideCarousel(enabled.test("mine_chatroom"),enabled.test("mine_carousel"));}
@@ -72,6 +73,7 @@ final class MineCarouselCleanup {
         if(main())event.accept("mine:carousel-adapter-submit","native adapter submit");
     }
     private void restore(View v){
+        guard.unwatch(v);
         Integer old=visibility.remove(v);
         if(old!=null&&v.getVisibility()==View.GONE)v.setVisibility(old);
     }
@@ -98,8 +100,9 @@ final class MineCarouselCleanup {
     }
     void after(Object target){
         if(!main()||!(target instanceof View v)||!NativePageCleanup.owner(v,OWNER))return;
-        if(hidden()&&collapse(v))evidence(v);
+        if(hidden()&&collapse(v)){evidence(v);watch(v);}
     }
+    private void watch(View v){guard.watch(v,view->{if(!hidden()){restore(view);return false;}int old=view.getVisibility();collapse(view);return old!=view.getVisibility();});}
     Object wrapperAfter(Object wrapper,Object original){
         if(!main()||wrapper==null||!hidden())return original;
         Object value=ReflectiveMembers.readField(wrapper,ReflectiveMembers.uniqueField(wrapper.getClass(),OWNER));
@@ -107,6 +110,7 @@ final class MineCarouselCleanup {
         // Native wrapper returns false when its list is empty or carousel is disabled.
         // Same result for our deliberately hidden section; never change unrelated wrapper results.
         if(collapse(v)){
+            watch(v);
             event.accept("mine:carousel-wrapper-hidden","native wrapper returned no section");
             return false;
         }
@@ -124,7 +128,7 @@ final class MineCarouselCleanup {
                     Method m=r.resolve(new DynamicHookResolver.Contract(OWNER,"setData",void.class,new String[]{"java.util.List",MineShortcutCleanup.MINE_BEAN}),false,false);
                     m.setAccessible(true);m.invoke(v,new ArrayList<>(b.original()),b.bean());
                 }catch(Exception|LinkageError failure){event.accept("mine:carousel-refresh-error",failure.getClass().getSimpleName());}
-            }else if(block)collapse(v);
+            }else if(block){collapse(v);watch(v);}
         }
         if(!block)for(View v:new ArrayList<>(visibility.keySet()))if(v!=null)restore(v);
     }

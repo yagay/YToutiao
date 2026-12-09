@@ -30,6 +30,7 @@ public final class ToutiaoHook extends XposedModule {
     private static final String KMP_DETAIL="com.bytedance.ugc.article.detail.kmp.impl.ad.ArticleDetailAdLayoutKmpWrapper";
     private static final String BG="com.ss.android.video.service.BackgroundPlayServiceImpl";
     private volatile SharedPreferences prefs;
+    private volatile com.yagay.hook.CommonEarlyConfig earlyConfig;
     private volatile String processName="";
     private boolean runtimeInitialised;
     private int preferenceAttempts;
@@ -47,7 +48,8 @@ public final class ToutiaoHook extends XposedModule {
     private final ScanInventory scanInventory=new ScanInventory();
     private final Set<String> popupIds=Collections.synchronizedSet(new LinkedHashSet<>());
     private final Set<String> popupManagerOwners=ConcurrentHashMap.newKeySet();
-    private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key));
+    private final com.yagay.hook.CommonVisibilityGuard drawGuard=new com.yagay.hook.CommonVisibilityGuard();
+    private final PageCleanup pageCleanup=new PageCleanup(this::enabled,this::value,this::event,key->scanInventory.observed(key),drawGuard);
     private final ScanTransport scanTransport=new ScanTransport(scanInventory,key->Rules.lines(value(key)));
     private volatile boolean scanningHostAttached;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -61,7 +63,7 @@ public final class ToutiaoHook extends XposedModule {
     private volatile boolean detailedDiagnostics;
     private final Map<Object,Boolean> skipped=Collections.synchronizedMap(new WeakHashMap<>());
     private final ExtraListCleanup extraLists=new ExtraListCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->this.methodResolver);
-    private final NativeVisibility nativeVisibility=new NativeVisibility(this::enabled,key->scanInventory.observed(key),this::event);
+    private final NativeVisibility nativeVisibility=new NativeVisibility(this::enabled,key->scanInventory.observed(key),this::event,drawGuard);
     private final Set<String> installed=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.ExecutorService resolverWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"YToutiao-resolver");t.setDaemon(true);return t;
@@ -115,15 +117,19 @@ public final class ToutiaoHook extends XposedModule {
         event(route.id()+":error",e.getClass().getSimpleName());
     }
     private boolean flag(String key){
-        SharedPreferences p=prefs;if(p==null)return false;
-        try{return p.getBoolean(key,Rules.defaultFlag(key));}
-        catch(RuntimeException|LinkageError e){queuePreferenceRetry();return false;}
+        var config=earlyConfig;return config!=null&&config.flag(key,Rules.defaultFlag(key));
     }
-    private boolean enabled(String key){return Rules.effectiveFlag(key,flag("enabled"),flag(key),flag("ads_master"));}
-    private String value(String key){
-        SharedPreferences p=prefs;if(p==null)return "";
-        try{return p.getString(key,Rules.defaultText(key));}
-        catch(RuntimeException|LinkageError e){queuePreferenceRetry();return "";}
+    private boolean enabled(String key){var config=earlyConfig;return config!=null&&Rules.effectiveFlag(key,config.flag("enabled",false),config.flag(key,Rules.defaultFlag(key)),config.flag("ads_master",true));}
+    private String value(String key){var config=earlyConfig;return config==null?"":config.text(key,Rules.defaultText(key));}
+    private com.yagay.hook.CommonEarlyConfig readConfig(SharedPreferences source){
+        // Prefer an atomic remote snapshot. Older service implementations may not implement getAll.
+        try{Map<String,?> all=source.getAll();if(all!=null)return new com.yagay.hook.CommonEarlyConfig(all);}
+        catch(UnsupportedOperationException|AbstractMethodError ignored){}
+        Map<String,Object> values=new HashMap<>();
+        for(String key:Rules.FLAGS)values.put(key,source.getBoolean(key,Rules.defaultFlag(key)));
+        for(String key:Rules.TEXT_KEYS)values.put(key,source.getString(key,Rules.defaultText(key)));
+        values.put("diagnostic_epoch",source.getString("diagnostic_epoch","initial"));
+        return new com.yagay.hook.CommonEarlyConfig(values);
     }
     private Rules.Config config(){return new Rules.Config(flag("enabled"),flag("feed_ads")&&flag("ads_master"),flag("live"),flag("video"),flag("wenda"),flag("keywords_enabled")?value("keywords"):"",flag("authors_enabled")?value("authors"):"",flag("allow_empty"));}
     private Rules.Snapshot snapshot(){
@@ -142,7 +148,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.6-expanded-cleanup · "+stage;
+        String message="0.22.8-first-frame · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -157,6 +163,7 @@ public final class ToutiaoHook extends XposedModule {
         if(!HOST.equals(process)){startupLog("package-ready ignored: non-main or unknown process",null);return;}
         started=true;loader=p.getClassLoader();appInfo=p.getApplicationInfo();
         startupLog("package-ready · first="+p.isFirstPackage(),null);
+        connectPreferences();
         try{
             diskCache=new ResolutionCache(appInfo);
             methodResolver=new DynamicHookResolver(loader,appInfo,diskCache,this::event);
@@ -171,7 +178,6 @@ public final class ToutiaoHook extends XposedModule {
             diagnosticStore.start();
         });
         stage("application-context",this::installApplicationContext);
-        connectPreferences();
         stage("content-model",()->{
             try{adapter=new ContentAdapter(loader);}
             catch(Exception|LinkageError e){diagnostics.missing("feed:content-model",e);startupLog("content-model unavailable",e);}
@@ -184,13 +190,13 @@ public final class ToutiaoHook extends XposedModule {
         stage("search-ads",this::installSearchAds);
         stage("navigation",this::installNavigation);
         stage("mine",this::installMine);
+        stage("extra-cleanup",this::installExtraCleanup);
         stage("web",this::installWebEnhancements);
         stage("comments",this::installCommentSelection);
         stage("related",this::installRelated);
         stage("playback",this::installPlayback);
         stage("player-tools",this::installPlayerTools);
         stage("native-playback",this::installNativePlaybackEnhancements);
-        stage("extra-cleanup",this::installExtraCleanup);
         runtimeInitialised=true;
         stage("semantic-routes",this::scheduleSemanticRoutes);
         startupLog("registration finished · "+engine.summary()+dispatch.summary(),null);
@@ -220,7 +226,7 @@ public final class ToutiaoHook extends XposedModule {
     private void attachApplication(Application app){
         if(!scanningHostAttached){scanTransport.attach(app);scanningHostAttached=true;}
         pageCleanup.observeApplication(app);
-        if(prefs==null)queuePreferenceRetry();
+        if(prefs==null&&preferenceAttempts<6)connectPreferences();
         startupLog("application attached",null);
         DiagnosticStore store=diagnosticStore;if(store!=null)store.checkpoint();
     }
@@ -237,15 +243,16 @@ public final class ToutiaoHook extends XposedModule {
             SharedPreferences next=getRemotePreferences(Rules.GROUP);
             if(next==null)throw new IllegalStateException("null remote preferences");
             // Read the current configuration before accepting the preference connection.
-            boolean active=next.getBoolean("enabled",false);
-            String epoch=next.getString("diagnostic_epoch","initial");
-            boolean detailed=next.getBoolean("diagnostics",false);
+            var prepared=readConfig(next);
+            boolean active=prepared.flag("enabled",false);
+            String epoch=prepared.text("diagnostic_epoch","initial");
+            boolean detailed=prepared.flag("diagnostics",false);
             SharedPreferences old=prefs;
             if(old!=null&&listener!=null)try{old.unregisterOnSharedPreferenceChangeListener(listener);}catch(RuntimeException|LinkageError ignored){}
-            prefs=next;filterSnapshot=null;diagnosticEpoch=epoch;detailedDiagnostics=detailed;
+            prefs=next;earlyConfig=prepared;filterSnapshot=null;diagnosticEpoch=epoch;detailedDiagnostics=detailed;
             listener=(source,k)->{
                 if(source!=prefs)return;
-                try{onPreferenceChanged(k);}
+                try{synchronized(this){if(source!=prefs)return;earlyConfig=readConfig(source);filterSnapshot=null;}onPreferenceChanged(k);}
                 catch(RuntimeException|LinkageError e){startupLog("configuration listener failed",e);queuePreferenceRetry();}
             };
             next.registerOnSharedPreferenceChangeListener(listener);
@@ -254,6 +261,7 @@ public final class ToutiaoHook extends XposedModule {
             if(runtimeInitialised)onPreferenceChanged(null);
         }catch(RuntimeException|LinkageError e){
             prefs=null;filterSnapshot=null;
+            if(preferenceAttempts>=6){earlyConfig=null;if(runtimeInitialised)main.post(()->onPreferenceChanged(null));}
             startupLog("remote preferences unavailable · attempt="+preferenceAttempts,e);
             queuePreferenceRetry();
         }
@@ -281,7 +289,7 @@ public final class ToutiaoHook extends XposedModule {
             if(c.getThisObject() instanceof Activity a){attachScan(a);pageCleanup.attach(a);}return r;
         });
     }
-    private void attachScan(Activity a){if(!scanningHostAttached){scanTransport.attach(a);scanningHostAttached=true;}if(prefs==null)queuePreferenceRetry();}
+    private void attachScan(Activity a){if(!scanningHostAttached){scanTransport.attach(a);scanningHostAttached=true;}if(prefs==null&&preferenceAttempts<6)queuePreferenceRetry();}
     private void scanModel(Object value,Rules.Item item){
         if(value!=null)scanInventory.model(value.getClass().getName(),item);
     }
@@ -484,12 +492,12 @@ public final class ToutiaoHook extends XposedModule {
         // The current APK declares the typed short-drama banner setter, not a setData method.
         watchMine("mine_playlet",p+"MinePageTopContainerView","setPlayletAlbumBanner",p+"PlayletAlbumMinePageBanner");
         watchMine("mine_coin",p+"MineCoinAndFunctionBlockView","bindLynxData","java.lang.String","java.lang.String");
-        register("mine:profile-bind",new Spec(p+"MinePageProfileBlockView","setProfileData",void.class,"com.ss.android.profile.model.NewProfileInfoModel","boolean","boolean"),null,(c,r)->{pageCleanup.refresh();return r;});
+        register("mine:profile-bind",new Spec(p+"MinePageProfileBlockView","setProfileData",void.class,"com.ss.android.profile.model.NewProfileInfoModel","boolean","boolean"),null,(c,r)->{if(c.getThisObject() instanceof View v)pageCleanup.nativeBind(v);return r;});
         for(String bar:List.of(NativePageCleanup.BAR,NativePageCleanup.INNER_BAR))
-            register("mine:bar-bind:"+bar,new Spec(bar,"setData",void.class,"com.ss.android.profile.model.NewProfileInfoModel"),null,(c,r)->{pageCleanup.refresh();return r;});
+            register("mine:bar-bind:"+bar,new Spec(bar,"setData",void.class,"com.ss.android.profile.model.NewProfileInfoModel"),null,(c,r)->{if(c.getThisObject() instanceof View v)pageCleanup.nativeBind(v);return r;});
     }
     private void watchMine(String key,String owner,String name,String...params){
-        register(key+":bind:"+owner+"#"+name+Arrays.toString(params),new Spec(owner,name,void.class,params),null,(c,r)->{pageCleanup.refresh();return r;});
+        register(key+":bind:"+owner+"#"+name+Arrays.toString(params),new Spec(owner,name,void.class,params),null,(c,r)->{if(c.getThisObject() instanceof View v)pageCleanup.nativeBind(v);else pageCleanup.refresh();return r;});
     }
     private void markMineFragment(Object fragment){
         mineShortcuts.markFragment(fragment);
@@ -498,16 +506,16 @@ public final class ToutiaoHook extends XposedModule {
             MineDynamicRegions.capture(fragment,pageCleanup::dynamicMineRoot);
         }
     }
-    private final MineCarouselCleanup mineCarousel=new MineCarouselCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
-    private final MineChatroomCleanup mineChatroom=new MineChatroomCleanup(this::enabled,key->scanInventory.observed(key),this::event);
+    private final MineCarouselCleanup mineCarousel=new MineCarouselCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver,drawGuard);
+    private final MineChatroomCleanup mineChatroom=new MineChatroomCleanup(this::enabled,key->scanInventory.observed(key),this::event,drawGuard);
     private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private void installMineFunctionAdapter(){
         String fragment=MineShortcutCleanup.FRAGMENT;
         for(String owner:List.of(fragment,MineShortcutCleanup.PROFILE_FRAGMENT)){
             register("mine:scope:"+owner,new Spec(owner,"setFunctionData",void.class,MineShortcutCleanup.MINE_BEAN,"boolean","boolean","boolean"),
                 c->{markMineFragment(c.getThisObject());return null;},(c,r)->{markMineFragment(c.getThisObject());return r;});
-            register("mine:view-created:"+owner,new Spec(owner,"onViewCreated",void.class,"android.view.View","android.os.Bundle"),null,(c,r)->{markMineFragment(c.getThisObject());return r;});
-            for(String callback:List.of("initView","onSetAsPrimaryPage"))register("mine:scope:"+owner+"#"+callback,new Spec(owner,callback,void.class),null,(c,r)->{markMineFragment(c.getThisObject());return r;});
+            register("mine:view-created:"+owner,new Spec(owner,"onViewCreated",void.class,"android.view.View","android.os.Bundle"),c->{markMineFragment(c.getThisObject());return null;},(c,r)->{markMineFragment(c.getThisObject());return r;});
+            for(String callback:List.of("initView","onSetAsPrimaryPage"))register("mine:scope:"+owner+"#"+callback,new Spec(owner,callback,void.class),c->{markMineFragment(c.getThisObject());return null;},(c,r)->{markMineFragment(c.getThisObject());return r;});
             register("mine:resume:"+owner,new Spec(owner,"onResume",void.class),null,(c,r)->{markMineFragment(c.getThisObject());mineShortcuts.refresh();return r;});
             register("mine:destroy:"+owner,new Spec(owner,"onDestroyView",void.class),c->{Object f=c.getThisObject();pageCleanup.forgetMineRoot(MineShortcutCleanup.fragmentRoot(f));mineShortcuts.forgetFragment(f);return null;},null);
         }
@@ -581,13 +589,14 @@ public final class ToutiaoHook extends XposedModule {
         register("splash",new Spec(SPLASH,"tryShowSplashTopView",void.class,"boolean"),null,(c,r)->{
             Object target=c.getThisObject();
             // After official show path, skip only an observed active ad on the main thread.
-            main.post(()->{try{
+            Runnable hide=()->{try{
                 if(target==null)return;
                 if(adapter==null||!(adapter.bool(target,"isSplashAdShow")||adapter.bool(target,"isTopViewAdShowing"))){skipped.remove(target);return;}
                 scanInventory.observed("splash_ads");
                 if(!enabled("splash_ads")||skipped.containsKey(target))return;
-                target.getClass().getMethod("skipAd").invoke(target);skipped.put(target,Boolean.TRUE);event("splash:hide","native container hide only");
-            }catch(Exception|LinkageError e){event("splash:skip-error",e.getClass().getSimpleName());}});
+                skipped.put(target,Boolean.TRUE);target.getClass().getMethod("skipAd").invoke(target);event("splash:hide","native container hide only");
+            }catch(Exception|LinkageError e){skipped.remove(target);event("splash:skip-error",e.getClass().getSimpleName());}};
+            if(Looper.myLooper()==Looper.getMainLooper())hide.run();else main.post(hide);
             return r;
         });
         String ad="com.bytedance.news.ad.api.domain.detail.IDetailAd";

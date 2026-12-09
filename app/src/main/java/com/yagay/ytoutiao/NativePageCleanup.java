@@ -96,6 +96,9 @@ final class NativePageCleanup {
     private final Map<View,String> seen=new WeakHashMap<>();
     private final Map<View,Integer> decorations=new WeakHashMap<>();
     private record Owned(String key,int visibility){}
+    private long revision;
+    long revision(){return revision;}
+    private void visibility(View v,int value){if(v!=null&&v.getVisibility()!=value){v.setVisibility(value);revision++;}}
     NativePageCleanup(Predicate<String> enabled,BiConsumer<String,String> event,Consumer<String> observed){
         this.enabled=enabled;this.event=event;this.observed=observed;
     }
@@ -122,7 +125,7 @@ final class NativePageCleanup {
         valid.add(v);
         if(v.getVisibility()!=View.GONE){
             if(o==null)owned.put(v,new Owned(key,v.getVisibility()));
-            v.setVisibility(View.GONE);event.accept(key+":hidden","APK-native view");if("mine_chatroom".equals(key))event.accept("mine:chatroom-native-view-hidden","native scoped view");
+            visibility(v,View.GONE);event.accept(key+":hidden","APK-native view");if("mine_chatroom".equals(key))event.accept("mine:chatroom-native-view-hidden","native scoped view");
         }
     }
     private static boolean descendant(View child,View parent){
@@ -132,10 +135,14 @@ final class NativePageCleanup {
     private void fields(Object o,String key,Set<View> valid,String...names){
         for(String n:names){Object v=field(o,n);if(v instanceof View view&&o instanceof View root&&view!=root&&descendant(view,root))apply(key,view,valid);}
     }
-    void mine(List<View> nodes){
+    void mine(List<View> nodes,View root){
         Set<View> valid=Collections.newSetFromMap(new IdentityHashMap<>());
-        for(View v:nodes){
-            String dynamic=dynamicRoots.get(v);if(dynamic!=null){apply(dynamic,v,valid);continue;}
+        for(View v:nodes)applyMine(v,valid);
+        finish(valid,root);
+    }
+    void bindMine(View v){applyMine(v,Collections.newSetFromMap(new IdentityHashMap<>()));}
+    private void applyMine(View v,Set<View> valid){
+            String dynamic=dynamicRoots.get(v);if(dynamic!=null){apply(dynamic,v,valid);return;}
             String card=cardRole(v);
             if(card!=null){
                 if("mine_carousel".equals(card))observed.accept("mine_chatroom");
@@ -174,8 +181,6 @@ final class NativePageCleanup {
                     if("mine_scan".equals(role)||"mine_add_friend".equals(role))apply(role,button,valid);
                 }
             }
-        }
-        finish(valid);
     }
     static String settingRole(CharSequence text){
         String t=PageCleanupRules.normalize(text);String key=null;
@@ -271,8 +276,8 @@ final class NativePageCleanup {
                 }
             }
             for(var e:extras.entrySet())if(e.getValue().size()==1){String key=PageCleanupRules.settings(e.getKey(),custom);if(key!=null)apply(key,e.getValue().get(0),valid);}
-            finish(valid);cleanupGroups(scroll);return true;
-        }catch(Exception|LinkageError e){event.accept("page-cleanup:native-error",e.getClass().getSimpleName());restoreAll();return false;}
+            finish(valid,root);cleanupGroups(scroll);return true;
+        }catch(Exception|LinkageError e){event.accept("page-cleanup:native-error",e.getClass().getSimpleName());releaseRoot(root);return false;}
     }
     private void cleanupGroups(View scroll){
         Set<View> keep=Collections.newSetFromMap(new IdentityHashMap<>());
@@ -283,11 +288,11 @@ final class NativePageCleanup {
                 if(c.getVisibility()==View.VISIBLE&&c.getClass()!=View.class)visibleContent=true;
             }
             if(hiddenByUs&&!visibleContent){
-                if(v.getVisibility()==View.VISIBLE){decorations.putIfAbsent(v,View.VISIBLE);v.setVisibility(View.GONE);}
+                if(v.getVisibility()==View.VISIBLE){decorations.putIfAbsent(v,View.VISIBLE);visibility(v,View.GONE);}
                 if(decorations.containsKey(v))keep.add(v);
             }
         }
-        for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();if(!keep.contains(e.getKey())){if(e.getKey()!=null&&e.getKey().getVisibility()==View.GONE)e.getKey().setVisibility(e.getValue());it.remove();}}
+        for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getKey()==null||descendant(e.getKey(),scroll)&&!keep.contains(e.getKey())){if(e.getKey()!=null&&e.getKey().getVisibility()==View.GONE)visibility(e.getKey(),e.getValue());it.remove();}}
     }
     static String itemRole(Object model){
         if(model==null||!owner(model,ITEM))return null;
@@ -295,8 +300,13 @@ final class NativePageCleanup {
         return MineShortcutRules.role(text instanceof String s?s:null,id instanceof String k?k:null,banners instanceof List<?> list&&!list.isEmpty());
     }
     boolean ownsAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(owned.containsKey(p))return true;return false;}
-    private void finish(Set<View> valid){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}
-    private static void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)v.setVisibility(o.visibility());}
-    void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!active(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}}
-    void restoreAll(){owned.forEach(NativePageCleanup::restore);owned.clear();seen.clear();decorations.forEach((v,old)->{if(v.getVisibility()==View.GONE)v.setVisibility(old);});decorations.clear();}
+    private void finish(Set<View> valid,View root){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getKey()==null||descendant(e.getKey(),root)&&!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}
+    private void restore(View v,Owned o){if(v!=null&&v.getVisibility()==View.GONE)visibility(v,o.visibility());}
+    void releaseRoot(View root){if(root==null)return;finish(Set.of(),root);seen.keySet().removeIf(v->v==null||descendant(v,root));
+        for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();if(e.getKey()==null||descendant(e.getKey(),root)){if(e.getKey()!=null&&e.getKey().getVisibility()==View.GONE)visibility(e.getKey(),e.getValue());it.remove();}}
+    }
+    void restoreDisabled(){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!active(e.getValue().key())){restore(e.getKey(),e.getValue());it.remove();}}
+        for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();View v=e.getKey();if(v==null||owned.keySet().stream().noneMatch(child->child!=null&&descendant(child,v))){if(v!=null&&v.getVisibility()==View.GONE)visibility(v,e.getValue());it.remove();}}
+    }
+    void restoreAll(){owned.forEach(this::restore);owned.clear();seen.clear();decorations.forEach((v,old)->{if(v.getVisibility()==View.GONE)visibility(v,old);});decorations.clear();}
 }

@@ -13,14 +13,15 @@ final class MineChatroomCleanup {
     private final Predicate<String> enabled;
     private final Consumer<String> observed;
     private final BiConsumer<String,String> event;
+    private final com.yagay.hook.CommonVisibilityGuard guard;
     private final Map<View,Entry> cards=new WeakHashMap<>();
     private static final class Entry {
         final java.lang.ref.WeakReference<View> content;
         Integer baseline;
         Entry(View content){this.content=new java.lang.ref.WeakReference<>(content); }
     }
-    MineChatroomCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event){
-        this.enabled=enabled;this.observed=observed;this.event=event;
+    MineChatroomCleanup(Predicate<String> enabled,Consumer<String> observed,BiConsumer<String,String> event,com.yagay.hook.CommonVisibilityGuard guard){
+        this.guard=guard;this.enabled=enabled;this.observed=observed;this.event=event;
     }
     static Method bindingMethod(ClassLoader loader)throws ReflectiveOperationException{
         Class<?> fragment=Class.forName(MineShortcutCleanup.FRAGMENT,false,loader);
@@ -65,7 +66,7 @@ final class MineChatroomCleanup {
         View root=outer(wrapper),content=fieldView(wrapper,MineShortcutCleanup.HOT);
         if(root==null||content==null){event.accept("mine:chatroom-unresolved","native outer container unavailable");return;}
         observed.accept("mine_chatroom");
-        Entry entry=new Entry(content);cards.put(root,entry);apply(root,entry);
+        Entry entry=new Entry(content);cards.put(root,entry);apply(root,entry);if(enabled.test("mine_chatroom"))watch(root);
     }
     private void apply(View root,Entry entry){
         View content=entry.content.get();
@@ -79,7 +80,9 @@ final class MineChatroomCleanup {
             event.accept("mine:chatroom-hotboard-hidden","native hotboard");
         }
     }
-    private static void restore(View root,Entry entry){
+    private void watch(View root){guard.watch(root,view->{Entry e=cards.get(view);if(e==null)return false;int old=view.getVisibility();apply(view,e);return old!=view.getVisibility();});}
+    private void restore(View root,Entry entry){
+        guard.unwatch(root);
         if(entry.baseline!=null&&root.getVisibility()==View.GONE)root.setVisibility(entry.baseline);
         entry.baseline=null;
     }
@@ -89,7 +92,7 @@ final class MineChatroomCleanup {
             View root=item.getKey();Entry entry=item.getValue();
             if(root==null)continue;
             if(!enabled.test("mine_chatroom"))restore(root,entry);
-            else if(root.isAttachedToWindow())apply(root,entry);
+            else if(root.isAttachedToWindow()){apply(root,entry);watch(root);}
         }
     }
     // Used by confirmed Mine-page view scan only when the outer wrapper was not captured.
