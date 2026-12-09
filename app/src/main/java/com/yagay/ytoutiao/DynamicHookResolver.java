@@ -52,6 +52,7 @@ final class DynamicHookResolver {
         if(c.owner().equals(MANAGER)&&c.result()==boolean.class&&c.params().length==0)return GATES.get(c.name());
         if(c.owner().equals("com.bytedance.meta.setting.MetaLayerSettingsManager")&&c.name().equals("getMakeMediaSessionConnectToSystem"))return new CallAnchor("Lcom/ss/android/metaplayer/settings/MetaNormalLayerSettings;->getMakeMediaSessionConnectToSystem()Z",null);
         if(c.owner().equals("com.toutiao.kmp.article.detail.container.page.wap.WAPNestedScrollContainer")&&c.name().equals("loadUrl"))return new CallAnchor("Landroid/webkit/WebView;->loadUrl(Ljava/lang/String;)V",null);
+        if(c.owner().equals(MineCarouselCleanup.OWNER)&&c.name().equals("setData"))return new CallAnchor("Lcom/bytedance/minepage/v2/marketingcarousel/MarketingCarouselAdapter;->submit(Ljava/util/List;Lcom/bytedance/minepage/model/mine/MineBean;)V",null);
         if(c.owner().equals(MINE+"MineCoinAndFunctionBlockView")&&c.name().equals("setFunctionData"))return new CallAnchor("Lcom/bytedance/minepage/page/profile/view/MineCoinAndFunctionBlockView;->bindFunctionItems()V",null);
         return null;
     }

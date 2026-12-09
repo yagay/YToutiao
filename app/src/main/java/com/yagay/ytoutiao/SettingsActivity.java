@@ -33,7 +33,7 @@ public final class SettingsActivity extends Activity {
         });
         return updater;
     }
-    private String moduleVersion="0.22.1-bootstrap";
+    private String moduleVersion="0.22.2-carousel";
     private CommonSettingsRow rootRow;
     private LinearLayout statusClient,statusCounts,recentEvidence;
     private CommonDashboardCards statusCards;
@@ -144,7 +144,7 @@ public final class SettingsActivity extends Activity {
         root=catalog.content(0);setContentView(catalog.getView());catalog.getView().requestApplyInsets();catalog.getView().post(()->theme.window(getWindow()));
         String installed="未安装或无法读取";boolean hostInstalled=false;boolean referenceMatch=false;
         try{var pi=getPackageManager().getPackageInfo(ScanTransport.HOST,0);installed=pi.versionName+" ("+pi.getLongVersionCode()+")";hostInstalled=true;referenceMatch="17.6.9".equals(pi.versionName);}catch(Exception ignored){}
-        moduleVersion="0.22.1-bootstrap";
+        moduleVersion="0.22.2-carousel";
         try{moduleVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
         int icon=getApplicationInfo().icon!=0?getApplicationInfo().icon:android.R.drawable.ic_menu_manage;
         catalog.detailedDashboardHome("Y头条","模块 "+moduleVersion,icon,
@@ -831,7 +831,7 @@ public final class SettingsActivity extends Activity {
         },"YToutiao-report").start();
     }
     private String configReport(){
-        StringBuilder b=new StringBuilder("YToutiao 0.22.1-bootstrap\nAndroid API "+Build.VERSION.SDK_INT+"\n");
+        StringBuilder b=new StringBuilder("YToutiao 0.22.2-carousel\nAndroid API "+Build.VERSION.SDK_INT+"\n");
         try{android.content.pm.PackageInfo p=getPackageManager().getPackageInfo("com.ss.android.article.news",0);b.append("Host ").append(p.versionName).append(" / ").append(p.getLongVersionCode()).append('\n');}catch(Exception e){b.append("Host not found\n");}
         Map<String,Object> snapshot=new LinkedHashMap<>(confirmedValues);
         boolean live=false;

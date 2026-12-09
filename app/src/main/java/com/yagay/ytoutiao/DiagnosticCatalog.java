@@ -4,6 +4,8 @@ final class DiagnosticCatalog {
     static final Set<String> POLICIES=Set.of("enabled","diagnostics","auto_repair","allow_empty","ads_master");
     static final List<String> FEED=List.of("feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
     static List<String> features(String route){
+        if(route.equals("mine:carousel-data"))return List.of("mine_chatroom","mine_carousel");
+        if(route.equals("mine:carousel-header"))return List.of("mine_chatroom");
         if(route.startsWith("mine:chatroom-"))return List.of("mine_chatroom");
         if(route.startsWith("mine:shortcut-section:")||route.startsWith("mine:shortcut-enter:")||route.equals("mine:shortcut-coin-refresh"))return List.copyOf(MineShortcutRules.KEYS);
         if(route.equals("scan:settings-context"))return PageCleanupRules.SETTINGS_KEYS;

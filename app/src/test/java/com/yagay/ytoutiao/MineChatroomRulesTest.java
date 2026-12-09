@@ -11,4 +11,12 @@ public class MineChatroomRulesTest {
             assertFalse(s,MineChatroomRules.matches(s));
         assertFalse(MineChatroomRules.matches(null));
     }
+    @Test public void filterOnlyChatroomAndPreserveOtherPages(){
+        var original=java.util.List.of("头条聊天室","其他活动","头条聊天室 ›","创作任务");
+        assertEquals(java.util.List.of("其他活动","创作任务"),MineChatroomRules.filter(original,MineChatroomRules::matches,true,false));
+        assertSame(original,MineChatroomRules.filter(original,MineChatroomRules::matches,false,false));
+        assertEquals(4,original.size());
+        assertTrue(MineChatroomRules.filter(original,MineChatroomRules::matches,false,true).isEmpty());
+        assertTrue(MineChatroomRules.filter(java.util.List.of("头条聊天室"),MineChatroomRules::matches,true,false).isEmpty());
+    }
 }

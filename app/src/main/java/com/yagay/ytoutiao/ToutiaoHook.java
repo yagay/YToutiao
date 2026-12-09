@@ -259,7 +259,7 @@ public final class ToutiaoHook extends XposedModule {
         }
         if(store!=null)store.checkpoint();
         if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
-        if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();pageCleanup.refresh();});
+        if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();mineCarousel.refresh();pageCleanup.refresh();});
         if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
         if("diagnostics".equals(k))startupLog(engine.summary()+dispatch.summary(),null);
         if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k))main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
@@ -446,7 +446,13 @@ public final class ToutiaoHook extends XposedModule {
         watchMine("mine_banner",p+"MinePageBannerView","setData","com.ss.android.profile.model.NewProfileInfoModel");
         watchMine("mine_banner",p+"MinePageBannerView","updateBanner");
         watchMine("mine_banner",p+"operation.MinePageAutoBanner","setData","com.ss.android.profile.model.NewProfileInfoModel");
-        watchMine("mine_carousel","com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","setData","java.util.List",model+"MineBean");
+        register("mine:carousel-data",new Spec(MineCarouselCleanup.OWNER,"setData",void.class,"java.util.List",MineShortcutCleanup.MINE_BEAN),
+            c->{List<?> filtered=mineCarousel.prepare(c.getThisObject(),c.getArg(0),c.getArg(1));
+                if(filtered==null)return null;Object[] args=c.getArgs().toArray();args[0]=filtered;return args;},
+            (c,r)->{mineCarousel.after(c.getThisObject());pageCleanup.refresh();return r;});
+        register("mine:carousel-header",new Spec("com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselCardHeaderView","bind",void.class,
+            "java.lang.String","java.lang.String","android.view.View$OnClickListener","android.view.View$OnClickListener"),
+            null,(c,r)->{if(c.getArg(0) instanceof String title&&MineChatroomRules.matches(title)){scanInventory.observed("mine_chatroom");event("mine:chatroom-carousel-header","native carousel header matched");}return r;});
         watchMine("mine_ai",p+"MineAiContainerView","setData",model+"MarketingZoneModel");
         watchMine("mine_ai",p+"MineAiContainerView","showAiContainerView");
         watchMine("mine_audio",p+"AudioProfileCardView","setData",model+"MarketingZoneModel");
@@ -469,6 +475,7 @@ public final class ToutiaoHook extends XposedModule {
         mineShortcuts.markFragment(fragment);
         if(MineShortcutCleanup.confirmedMineFragment(fragment))pageCleanup.mineRoot(MineShortcutCleanup.fragmentRoot(fragment));
     }
+    private final MineCarouselCleanup mineCarousel=new MineCarouselCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private final MineChatroomCleanup mineChatroom=new MineChatroomCleanup(this::enabled,key->scanInventory.observed(key),this::event);
     private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event,()->methodResolver);
     private void installMineFunctionAdapter(){

@@ -1,1 +1,1 @@
-0.22.1 — bootstrap isolation, scoped application context, preference retry and diagnostic export
+0.22.2 — filter actual carousel card model and keep independent HotBoard route
