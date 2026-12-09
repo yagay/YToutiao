@@ -114,7 +114,7 @@ final class NativePageCleanup {
                 fields(v,"mine_certification",valid,"applyForAuthContainer");
                 fields(v,"mine_expand_profile",valid,"foldLayout");
             }else if(owner(v,"com.bytedance.minepage.page.profile.view.MineHotBoardBlockView")){
-                Object title=field(v,"titleView");if(title instanceof TextView t&&"头条聊天室".equals(PageCleanupRules.normalize(t.getText())))apply("mine_chatroom",v,valid);
+                Object title=field(v,"titleView");if(title instanceof TextView t&&"mine_chatroom".equals(PageCleanupRules.mine(PageCleanupRules.normalize(t.getText()))))apply("mine_chatroom",v,valid);
             }else if(selfBar(v)){
                 fields(v,"mine_publish",valid,"leftPublishContainer","leftExpandPublishContainer","publishBtn");
                 fields(v,"mine_add_friend",valid,"addFriendBtn");
@@ -235,11 +235,9 @@ final class NativePageCleanup {
         for(var it=decorations.entrySet().iterator();it.hasNext();){var e=it.next();if(!keep.contains(e.getKey())){if(e.getKey()!=null&&e.getKey().getVisibility()==View.GONE)e.getKey().setVisibility(e.getValue());it.remove();}}
     }
     static String itemRole(Object model){
-        if(model==null||!model.getClass().getName().equals(ITEM))return null;
-        Object text=field(model,"itemText");
-        if(!(text instanceof String s))return null;
-        String k=PageCleanupRules.mine(PageCleanupRules.normalize(s));
-        return k!=null&&Set.of("mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom").contains(k)?k:null;
+        if(model==null||!owner(model,ITEM))return null;
+        Object text=field(model,"itemText"),id=field(model,"key");
+        return MineShortcutRules.role(text instanceof String s?s:null,id instanceof String k?k:null);
     }
     boolean ownsAncestor(View v){for(View p=v;p!=null;p=p.getParent() instanceof View parent?parent:null)if(owned.containsKey(p))return true;return false;}
     private void finish(Set<View> valid){for(var it=owned.entrySet().iterator();it.hasNext();){var e=it.next();if(!valid.contains(e.getKey())){restore(e.getKey(),e.getValue());it.remove();}}}

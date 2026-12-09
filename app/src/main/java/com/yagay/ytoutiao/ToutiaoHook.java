@@ -147,7 +147,7 @@ public final class ToutiaoHook extends XposedModule {
             }
             if("diagnostic_checkpoint".equals(k))diagnosticStore.checkpoint();
             if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
-            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(pageCleanup::refresh);
+            if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();pageCleanup.refresh();});
             if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
             if("diagnostics".equals(k))Log.i(TAG,engine.summary()+dispatch.summary());
             if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k)){
@@ -369,38 +369,18 @@ public final class ToutiaoHook extends XposedModule {
             }
         }catch(Exception|LinkageError e){event("mine:typed-scan-error",e.getClass().getSimpleName());}
     }
-    private final Map<Object,java.lang.ref.WeakReference<View>> functionOwners=Collections.synchronizedMap(new WeakHashMap<>());
-    private void rememberFunctionOwner(Object object){
-        if(!(object instanceof View view))return;
-        Object adapter=NativePageCleanup.field(view,"adapter");
-        if(adapter!=null)functionOwners.put(adapter,new java.lang.ref.WeakReference<>(view));
-    }
+    private final MineShortcutCleanup mineShortcuts=new MineShortcutCleanup(this::enabled,key->scanInventory.observed(key),this::event);
     private void installMineFunctionAdapter(){
-        String block="com.bytedance.minepage.page.profile.view.MineFunctionBlockView";
-        register("mine:block-data",new Spec(block,"setData",void.class,"com.bytedance.minepage.model.mine.MineBean$ItemListBean","boolean"),c->{rememberFunctionOwner(c.getThisObject());return null;},(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
-        register("mine:block-style",new Spec(block,"setIsSelfStyle",void.class,"boolean"),null,(c,r)->{rememberFunctionOwner(c.getThisObject());return r;});
-        // 17.6.9 DEX setData(List,List) stores both lists in e/g and notifies the RecyclerView.
-        register("mine:adapter-data",new Spec("com.bytedance.minepage.page.profile.view.MinePageFunctionAdapter","setData",void.class,"java.util.List","java.util.List"),c->{
-            var ref=functionOwners.get(c.getThisObject());View blockView=ref==null?null:ref.get();
-            if(blockView==null||!Boolean.TRUE.equals(NativePageCleanup.field(blockView,"isSelfStyle"))||Looper.myLooper()!=Looper.getMainLooper())return null;
-            Object[] args=c.getArgs().toArray();boolean changed=false;
-            for(int i=0;i<2;i++){
-                if(!(args[i] instanceof List<?> original)||original.isEmpty())continue;
-                // Unknown model shapes are preserved. Empty results are protected until host layout is verified.
-                Map<String,Integer> removed=new LinkedHashMap<>();
-                List<?> next=Rules.filtered(original,item->{
-                    String key=NativePageCleanup.itemRole(item);if(key==null)return false;
-                    scanInventory.observed(key);if(!enabled(key))return false;
-                    removed.merge(key,1,Integer::sum);return true;
-                },false);
-                if(next!=original){
-                    args[i]=next;changed=true;
-                    removed.forEach((key,count)->event(key+":hidden","native adapter count="+count));
-                    event("mine:adapter-filtered","count="+(original.size()-next.size()));
-                }
-            }
-            return changed?args:null;
-        },null);
+        String fragment=MineShortcutCleanup.FRAGMENT;
+        register("mine:shortcut-scope",new Spec(fragment,"setFunctionData",void.class,"com.bytedance.minepage.model.mine.MineBean","boolean","boolean","boolean"),
+            c->{mineShortcuts.markFragment(c.getThisObject());return null;},(c,r)->{mineShortcuts.markFragment(c.getThisObject());return r;});
+        for(String owner:List.of(MineShortcutCleanup.BLOCK,MineShortcutCleanup.COIN)){
+            String method=owner.equals(MineShortcutCleanup.COIN)?"setFunctionData":"setData";
+            register("mine:shortcut-section:"+owner,new Spec(owner,method,void.class,MineShortcutCleanup.BEAN,"boolean"),c->{
+                Object model=c.getArg(0);Object next=mineShortcuts.prepare(c.getThisObject(),model,Boolean.TRUE.equals(c.getArg(1)));
+                if(model==next)return null;Object[] args=c.getArgs().toArray();args[0]=next;return args;
+            },(c,r)->{mineShortcuts.after(c.getThisObject());return r;});
+        }
     }
     private void mine(String key,String owner,String method,String...args){
         register(key+":"+owner+"#"+method,new Spec(owner,method,void.class,args),null,(c,r)->{

@@ -1,1 +1,1 @@
-0.21.0 — status and tools with download channel buttons and connection-state refresh
+Repair mine shortcut model binding for legacy and V2 hybrid containers

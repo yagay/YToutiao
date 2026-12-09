@@ -89,7 +89,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
             if(already!=null&&enabled.test(key)&&!(PageCleanupRules.selection(key)&&(already.isSelected()||v.isSelected()||already.isActivated()||v.isActivated()))){valid.add(already);if(already.getVisibility()==View.VISIBLE)already.setVisibility(View.GONE);continue;}
             if(!mine&&isToolbar(v,root))continue;
             // Protect page titles and back/entry controls; only hide bounded clickable rows.
-            View target=row(v,root);if(target==null)continue;
+            View target=row(v,root,mine);if(target==null)continue;
             if(PageCleanupRules.selection(key)&&(target.isSelected()||v.isSelected()||target.isActivated()||v.isActivated()))continue;
             if(!key.equals(seen.put(v,key)))observed.accept(key);
             if(!enabled.test(key))continue;
@@ -116,7 +116,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
         int[] here=new int[2],top=new int[2];v.getLocationOnScreen(here);root.getLocationOnScreen(top);
         return here[1]-top[1]<80*v.getResources().getDisplayMetrics().density;
     }
-    private View row(View label,View root){
+    private View row(View label,View root,boolean mine){
         View current=label;float density=label.getResources().getDisplayMetrics().density;
         for(int depth=0;depth<5&&current!=null&&current!=root;depth++){
             if(current.getHeight()>220*density||current.getWidth()<=0)return null;
@@ -124,8 +124,7 @@ final class PageCleanup implements Application.ActivityLifecycleCallbacks {
                 // A row must not own multiple independently selectable feature labels.
                 Set<String> roles=new HashSet<>();
                 for(View child:collect(current)){
-                    String t=label(child);String k=PageCleanupRules.mine(t);if(k!=null)roles.add(k);
-                    String s=PageCleanupRules.settings(t,Set.of());if(s!=null)roles.add(s);
+                    String t=label(child);String k=mine?PageCleanupRules.mine(t):PageCleanupRules.settings(t,Set.of());if(k!=null)roles.add(k);
                     if(roles.size()>1)return null;
                 }
                 return current;

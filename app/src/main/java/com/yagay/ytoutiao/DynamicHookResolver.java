@@ -48,6 +48,7 @@ final class DynamicHookResolver {
     static CallAnchor callAnchor(Contract c){
         if(c.owner().equals(MANAGER)&&c.result()==boolean.class&&c.params().length==0)return GATES.get(c.name());
         if(c.owner().equals("com.bytedance.meta.setting.MetaLayerSettingsManager")&&c.name().equals("getMakeMediaSessionConnectToSystem"))return new CallAnchor("Lcom/ss/android/metaplayer/settings/MetaNormalLayerSettings;->getMakeMediaSessionConnectToSystem()Z",null);
+        if(c.owner().equals(MINE+"MineCoinAndFunctionBlockView")&&c.name().equals("setFunctionData"))return new CallAnchor("Lcom/bytedance/minepage/page/profile/view/MineCoinAndFunctionBlockView;->bindFunctionItems()V",null);
         if(c.owner().equals(MINE+"MinePageFunctionAdapter")&&c.name().equals("setData"))return new CallAnchor("Landroidx/recyclerview/widget/RecyclerView$Adapter;->notifyDataSetChanged()V",null);
         return null;
     }
@@ -67,6 +68,8 @@ final class DynamicHookResolver {
         if(o.equals(COMMENTS)&&Set.of("setCommentItem","setReplyItem","setReplyToReplyItem","setUpdateItem").contains(n))return new Policy(true,List.of());
         if(o.equals(MINE+"MinePageFunctionAdapter")&&n.equals("setData"))return new Policy(false,List.of());
         if(o.equals(MINE+"MineFunctionBlockView")&&n.equals("setData"))return new Policy(true,List.of());
+        if(o.equals(MINE+"MineCoinAndFunctionBlockView")&&n.equals("setFunctionData"))return new Policy(false,List.of("bean"));
+        if(o.equals("com.bytedance.minepage.v2.fragment.MineTabFragment")&&n.equals("setFunctionData"))return new Policy(false,List.of("mineBean","fusion_my_tabs"));
         if(o.equals("com.ss.android.videoshop.controller.VideoController")&&n.equals("setPlaybackParams")&&c.result()==void.class&&Arrays.equals(c.params(),new String[]{"com.ss.ttm.player.PlaybackParams"}))return new Policy(true,List.of());
         return new Policy(false,List.of());
     }
