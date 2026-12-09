@@ -1,3 +1,4 @@
 0.22.11 — filter initial native tab binding and scope model lookup by ID
 YCommon 0.2.19 shared system bar verification
 YCommon 0.2.20 unified bottom navigation background verification
+YCommon 0.2.21 shared status and tools templates verification
