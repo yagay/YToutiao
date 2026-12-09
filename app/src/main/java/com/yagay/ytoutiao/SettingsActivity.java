@@ -85,6 +85,9 @@ public final class SettingsActivity extends Activity {
             catalog.setEditingEnabled(false,"LSPosed 未连接 · 只读");
             if(connectionNote!=null){connectionNote.setText("LSPosed 尚未连接。完整功能仍可浏览；连接后自动加载真实配置。");connectionNote.setVisibility(View.VISIBLE);}
             catalog.updateDashboardStatus("今日头条","等待 LSPosed 连接",false,false);
+            if(statusClient!=null&&statusCards!=null){
+                statusClient.removeAllViews();statusCards.clientSummary(statusClient,"今日头条",ScanTransport.HOST,statusHostInstalled,statusInstalledVersion,statusCompatibility,"等待 LSPosed 连接",false,currentEvidence!=null);
+            }
             if(ToutiaoApp.service!=null&&!catalog.isSaving()){
                 if(catalog.hasUnsavedChanges()){
                     if(connectionNote!=null)connectionNote.setText("连接已恢复，但有未保存修改。点击首页右上角刷新，确认重新读取已保存配置。");
@@ -256,7 +259,8 @@ public final class SettingsActivity extends Activity {
         com.yagay.xhongguo.ui.UiDialogs.INSTANCE.show(new android.app.AlertDialog.Builder(theme.dialogContext())
             .setTitle("下载今日头条正式版")
             .setMessage("参考适配版本：17.6.9（静态分析）。官网和应用商店可能提供更新版本；不保证能够下载指定历史版本。仅打开外部发布渠道，不转存 APK。")
-            .setItems(new String[]{"今日头条官网","小米应用商店（今日头条）"},(d,index)->openExternal(index==0?"https://www.toutiao.com/":"https://app.mi.com/details?id=com.ss.android.article.news"))
+            .setNeutralButton("今日头条官网",(d,w)->openExternal("https://www.toutiao.com/"))
+            .setPositiveButton("小米应用商店",(d,w)->openExternal("https://app.mi.com/details?id=com.ss.android.article.news"))
             .setNegativeButton("关闭",null),theme);
     }
     private static String evidenceGroup(String key){

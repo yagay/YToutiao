@@ -1,1 +1,1 @@
-0.21.0 — shared status and tools, grouped actual evidence
+0.21.0 — status and tools with download channel buttons and connection-state refresh
