@@ -6,10 +6,14 @@ public class SettingsSchemaTest {
         SettingsSchema.validate();
         assertEquals(Rules.FLAGS.length+Rules.TEXT_KEYS.size(),SettingsSchema.ITEMS.size());
         assertEquals(Rules.FLAGS.length+Rules.TEXT_KEYS.size()-3,SettingsSchema.visibleKeys().size());
-        assertEquals(14,SettingsSchema.GROUPS.stream().filter(g->g.layout()==SettingsSchema.Layout.FOLD).count());
+        var host=SettingsSchema.GROUPS.stream().filter(g->g.page().equals("hostSettings")).toList();
+        assertEquals(10,host.size());
+        assertTrue(host.stream().allMatch(g->g.layout()==SettingsSchema.Layout.FOLD&&!SettingsSchema.items(g.id()).isEmpty()));
+        assertTrue(SettingsSchema.GROUPS.stream().anyMatch(g->g.id().equals("homePromotion")&&g.page().equals("homeCleanup")));
+        assertEquals("window",SettingsSchema.ITEMS.stream().filter(i->i.key().equals("window_all_pages")).findFirst().orElseThrow().group());
     }
     @Test public void normalPlaybackAndReadingNeverRequireAccordion(){
-        assertTrue(SettingsSchema.GROUPS.stream().filter(g->g.page().equals("playback")||g.page().equals("reading")).noneMatch(g->g.layout()==SettingsSchema.Layout.FOLD));
+        assertTrue(SettingsSchema.GROUPS.stream().filter(g->java.util.Set.of("playback","reading","audio").contains(g.page())).noneMatch(g->g.layout()==SettingsSchema.Layout.FOLD));
         assertEquals("policy",SettingsSchema.ITEMS.stream().filter(i->i.key().equals("allow_empty")).findFirst().orElseThrow().group());
     }
     @Test public void countAndBatchPolicyAreSeparate(){
