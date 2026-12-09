@@ -15,6 +15,10 @@ final class SettingsSchema {
         new Page("reading","","阅读增强","文章、评论与搜索网页文本选择","text","播放与阅读"),
         new Page("module","","模块设置","外观、入口及诊断设置","settings","模块与工具"),
         new Page("navigation","interface","导航与频道","自动扫描、隐藏及排序","panel-bottom",""),
+        new Page("homeCleanup","interface","首页清理","运营图标、节日弹窗与红点","home",""),
+        new Page("commentCleanup","interface","评论区清理","动态调查、横幅、相关推荐与 AI","message-circle",""),
+        new Page("searchCleanup","interface","搜索页面清理","推荐搜索词和引导卡片","search",""),
+        new Page("videoCleanup","interface","播放界面清理","问卷、商城、相关推荐与引导","video",""),
         new Page("mine","interface","我的页面","推广、直播、音频及收藏入口","grid",""),
         new Page("hostSettings","interface","官方设置页面","17.6.9 原生布局与其他页面候选","settings",""),
         new Page("related","interface","相关推荐","文章原生相关推荐容器","grid",""),
@@ -33,6 +37,10 @@ final class SettingsSchema {
         new Group("keywords","content","关键词与作者",Layout.FOLD),
         new Group("tabs","navigation","底部导航",Layout.SECTION),
         new Group("channels","navigation","频道管理",Layout.SECTION),
+        new Group("homeCleanup","homeCleanup","首页清理",Layout.SECTION),
+        new Group("commentCleanup","commentCleanup","评论区清理",Layout.SECTION),
+        new Group("searchCleanup","searchCleanup","搜索页面清理",Layout.SECTION),
+        new Group("videoCleanup","videoCleanup","播放界面清理",Layout.SECTION),
         new Group("mine","mine","入口与推广",Layout.SECTION),
         new Group("mineTop","mine","个人资料与顶部",Layout.SECTION),
         new Group("mineCards","mine","功能卡片与快捷入口",Layout.SECTION),
@@ -47,6 +55,33 @@ final class SettingsSchema {
         new Group("debug","diagnostic","",Layout.DIRECT)
     );
     static final List<Item> ITEMS=List.of(
+        new Item("cards","feed_top_banner",Kind.TOGGLE,"首页顶部运营轮播"),
+        new Item("cards","feed_concern_banner",Kind.TOGGLE,"关注频道推广横幅"),
+        new Item("cards","feed_hotboard",Kind.TOGGLE,"动态热榜与热榜推广"),
+        new Item("cards","feed_topic_group",Kind.TOGGLE,"热门话题组合"),
+        new Item("cards","feed_microgame",Kind.TOGGLE,"微游戏推荐"),
+        new Item("cards","feed_video_banner",Kind.TOGGLE,"短视频活动横幅"),
+        new Item("cards","feed_ai_subscribe",Kind.TOGGLE,"AI 订阅推荐"),
+        new Item("cards","feed_pic_guide",Kind.TOGGLE,"图文视频引导"),
+        new Item("homeCleanup","home_promotion",Kind.TOGGLE,"首页推广图标"),
+        new Item("homeCleanup","home_holiday",Kind.TOGGLE,"节日活动弹窗"),
+        new Item("homeCleanup","home_tips",Kind.TOGGLE,"首页动态提示"),
+        new Item("homeCleanup","home_redtip",Kind.TOGGLE,"频道红点提示"),
+        new Item("homeCleanup","home_widget_guide",Kind.TOGGLE,"桌面小组件推广引导"),
+        new Item("homeCleanup","home_exit_guide",Kind.TOGGLE,"AI 首页退出推广"),
+        new Item("commentCleanup","comment_survey",Kind.TOGGLE,"评论区满意度调查"),
+        new Item("commentCleanup","comment_banner",Kind.TOGGLE,"评论区运营横幅"),
+        new Item("commentCleanup","comment_related",Kind.TOGGLE,"评论区推荐文章"),
+        new Item("commentCleanup","comment_search_words",Kind.TOGGLE,"评论区推荐搜索词"),
+        new Item("commentCleanup","comment_ai",Kind.TOGGLE,"AI 评论分析"),
+        new Item("videoCleanup","video_survey",Kind.TOGGLE,"视频调查问卷"),
+        new Item("videoCleanup","video_mall_insert",Kind.TOGGLE,"视频插入商城卡片"),
+        new Item("videoCleanup","video_related",Kind.TOGGLE,"普通视频相关推荐"),
+        new Item("videoCleanup","video_slide_guide",Kind.TOGGLE,"视频滑动操作引导"),
+        new Item("searchCleanup","search_guess",Kind.TOGGLE,"猜你想搜"),
+        new Item("searchCleanup","search_guide",Kind.TOGGLE,"推荐搜索词"),
+        new Item("searchCleanup","search_feed_hint",Kind.TOGGLE,"信息流搜索引导"),
+        new Item("mineTop","mine_visitor_guide",Kind.TOGGLE,"访客功能引导弹窗"),
         new Item("root","enabled",Kind.TOGGLE,"模块总开关"),
         new Item("adPolicy","ads_master",Kind.TOGGLE,"广告清理总开关"),
         new Item("ads","feed_ads",Kind.TOGGLE,"信息流广告"),
@@ -203,7 +238,7 @@ final class SettingsSchema {
         new Item("channels","channels",Kind.RULE,"频道隐藏规则"),
         new Item("channels","channel_order",Kind.RULE,"频道排序规则")
     );
-    static final List<String> CLEANUP=List.of("feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_games","mine_work_search","mine_work_audio");
+    static final List<String> CLEANUP=List.of("feed_top_banner","feed_concern_banner","feed_hotboard","feed_topic_group","feed_microgame","feed_video_banner","feed_ai_subscribe","feed_pic_guide","home_promotion","home_holiday","home_tips","home_redtip","home_widget_guide","home_exit_guide","comment_survey","comment_banner","comment_related","comment_search_words","comment_ai","video_survey","video_mall_insert","video_related","video_slide_guide","search_guess","search_guide","search_feed_hint","mine_visitor_guide","feed_ads","splash_ads","article_ads","video_ads","search_ads","search_web_ads","ad_autoplay","video_related_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","mine_mall","mine_coin","mine_banner","mine_brand","mine_carousel","mine_ai","mine_audio","mine_live","mine_playlet","video_related_live","article_related","mine_publish","mine_add_friend","mine_visitors","mine_share_profile","mine_edit_profile","mine_follow_count","mine_fan_count","mine_like_count","mine_medals","mine_expand_profile","mine_orders","mine_messages","mine_comments","mine_creator","mine_history","mine_tasks","mine_bookshelf","mine_all_functions","mine_chatroom","mine_games","mine_work_search","mine_work_audio");
     static Map<String,List<String>> dependencies(){
         Map<String,List<String>> out=new LinkedHashMap<>();
         for(String key:Rules.AD_FLAGS)out.put(key,List.of("ads_master"));

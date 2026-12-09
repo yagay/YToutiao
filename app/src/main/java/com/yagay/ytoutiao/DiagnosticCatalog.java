@@ -2,8 +2,10 @@ package com.yagay.ytoutiao;
 import java.util.*;
 final class DiagnosticCatalog {
     static final Set<String> POLICIES=Set.of("enabled","diagnostics","auto_repair","allow_empty","ads_master");
-    static final List<String> FEED=List.of("feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
+    static final List<String> FEED=List.of("feed_top_banner","feed_concern_banner","feed_hotboard","feed_topic_group","feed_microgame","feed_video_banner","feed_ai_subscribe","feed_pic_guide","feed_ads","video_ads","live","video","wenda","series","novel","short_video","drama","red_packet","follow_cards","commerce_cards","products","keywords_enabled","authors_enabled","author_ids_enabled","allow_empty");
     static List<String> features(String route){
+        String key=route.split(":",2)[0];if(ExtraCleanupCatalog.KEYS.contains(key))return List.of(key);
+        if(route.equals("extra:popup-gate"))return List.of("home_widget_guide","mine_visitor_guide");
         if(route.startsWith("mine:carousel-"))return List.of("mine_chatroom","mine_carousel");
         if(route.startsWith("mine:chatroom-"))return List.of("mine_chatroom");
         if(route.startsWith("mine:shortcut-section:")||route.startsWith("mine:shortcut-enter:")||route.equals("mine:shortcut-coin-refresh"))return List.copyOf(MineShortcutRules.KEYS);

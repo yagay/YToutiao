@@ -106,7 +106,8 @@ final class ContentAdapter {
         Object a=null,k=null;
         if(o==null)return new Rules.Item(false,false,false,false,false,"","");
         String name=o.getClass().getName();
-        String exactType=EXACT_CARD_TYPES.get(name);
+        String exactType=ExtraCleanupCatalog.modelRole(o.getClass());
+        if(exactType==null)exactType=EXACT_CARD_TYPES.get(name);
         // Subclasses of a verified card type inherit its semantic role. Unknown classes are observed, never guessed.
         if(exactType==null)for(Class<?> type=o.getClass().getSuperclass();type!=null&&type!=Object.class;type=type.getSuperclass()){
             exactType=EXACT_CARD_TYPES.get(type.getName());if(exactType!=null)break;
@@ -124,14 +125,14 @@ final class ContentAdapter {
         Object base=read(k,"getArticleBase");
         String title=str(base,"getTitle");if(title.isEmpty()) title=str(a,"getTitle");
         boolean videoAd="video_ads".equals(exactType);
-        boolean ad=bool(classification,"isAD") || videoAd;
+        boolean ad=bool(classification,"isAD") || ExtraCleanupCatalog.adRole(exactType);
         boolean live=bool(a,"isLiveVideo") || "live".equals(exactType);
         boolean video=bool(a,"isVideoArticle")||bool(classification,"isLongVideo")||bool(read(k,"getContainsElements"),"getHasVideo");
         boolean wenda=bool(classification,"isWenda")||bool(a,"isWendaArticle");
         Set<String> types=new HashSet<>();
         Object series=read(k,"getPSeriesInfo");
         if(!str(series,"getPSeriesID").isEmpty() && !"0".equals(str(series,"getPSeriesID")))types.add("series");
-        if(exactType!=null)types.add(exactType);
+        if(exactType!=null&&!"feed_ads".equals(exactType))types.add(exactType);
         // Optional models may be initialized with defaults. Require positive evidence rather than non-null alone.
         if(bool(a,"isUgcVideo") || name.equals("com.bytedance.smallvideo.feed.cell.SmallVideoCell"))types.add("short_video");
         Object user=read(k,"getUserInfo");

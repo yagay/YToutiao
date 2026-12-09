@@ -79,6 +79,7 @@ final class NativePageCleanup {
         Map.entry("com.bytedance.minepage.v2.brand_ad.MineTabTopBrandAdView","mine_brand"),
         Map.entry("com.bytedance.minepage.v2.marketingcarousel.MarketingCarouselContainerView","mine_carousel"),
         Map.entry(P+"MineAiContainerView","mine_ai"),
+        Map.entry(P+"MineAiBotsView","mine_ai"),
         Map.entry(P+"AudioProfileCardView","mine_audio"),
         Map.entry(P+"MinePageLiveView","mine_live"),
         Map.entry(P+"PlayletAlbumMinePageBanner","mine_playlet"));

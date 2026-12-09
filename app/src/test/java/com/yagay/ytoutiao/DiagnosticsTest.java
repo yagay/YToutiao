@@ -7,13 +7,16 @@ public class DiagnosticsTest {
         Set<String> covered=new HashSet<>(DiagnosticCatalog.POLICIES);
         for(String route:List.of("scan:context","mine:shortcut-section:"+MineShortcutCleanup.BLOCK,"mine:shortcut-section:"+MineShortcutCleanup.COIN,"mine:chatroom-wrapper","feed:main","mine_mall:bind","mine_coin:bind","mine_banner:bind","mine_brand:bind","mine_carousel:bind","mine_ai:bind","mine_audio:bind","mine_live:bind","mine_playlet:bind","article_related:bind","video_related_live:bind","video-related:gate","detail:traditional","splash","search-web:draw","search:banner","ads:feed-autoplay","search:autoplay","tabs","channels","article-web:kmp-load:loadUrl","comment:bind","media:system-connect","background:user-setting","background:native-pause-option","window:all-pages","gesture:half-progress","gesture:long-speed","video:prepare-speed","video:auto-next"))
             covered.addAll(DiagnosticCatalog.features(route));
+        for(String key:ExtraCleanupCatalog.KEYS)covered.addAll(DiagnosticCatalog.features(key+":verified-contract"));
+        covered.addAll(DiagnosticCatalog.features("extra:popup-gate"));
         assertEquals(Set.of(Rules.FLAGS),covered);
     }
     @Test public void pageCleanupRoutesCoverEveryPageFlag(){
         Set<String> expected=new HashSet<>(PageCleanupRules.MINE_KEYS);
         expected.addAll(PageCleanupRules.SETTINGS_KEYS);
         assertEquals(expected,new HashSet<>(DiagnosticCatalog.features("scan:context")));
-        assertTrue(expected.containsAll(DiagnosticCatalog.features("mine:shortcut-section:"+MineShortcutCleanup.BLOCK)));
+        Set<String> shortcutAllowed=new HashSet<>(expected);shortcutAllowed.add("mine_banner");
+        assertTrue(shortcutAllowed.containsAll(DiagnosticCatalog.features("mine:shortcut-section:"+MineShortcutCleanup.BLOCK)));
         assertTrue(DiagnosticCatalog.features("mine:shortcut-section:"+MineShortcutCleanup.BLOCK).contains("mine_orders"));
         for(String key:expected)assertEquals(key,DiagnosticCatalog.effectFeature(key+":hidden"));
     }

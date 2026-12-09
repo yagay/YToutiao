@@ -1,6 +1,33 @@
 package com.yagay.ytoutiao;
 final class FeatureDescriptions {
     static String describe(String key){return switch(key){
+        case "feed_top_banner" -> "按原生 TopBannerCell 清理所有动态运营轮播。";
+        case "feed_concern_banner" -> "按关注频道原生推广卡片类型过滤。";
+        case "feed_hotboard" -> "过滤已确认的热榜入口、卡片及横幅，保留其他普通新闻。";
+        case "feed_topic_group" -> "过滤原生热门话题组合卡片。";
+        case "feed_microgame" -> "过滤已识别的微游戏模型；其他包装路径需要运行确认。";
+        case "feed_video_banner" -> "按活动横幅原生模型过滤，不匹配活动名称。";
+        case "feed_ai_subscribe" -> "过滤原生 AI 订阅标签卡片。";
+        case "feed_pic_guide" -> "过滤原生图文视频引导卡片。";
+        case "home_promotion" -> "拦截专用推广图标展示入口。";
+        case "home_holiday" -> "拦截原生节日活动弹窗资格及展示入口。";
+        case "home_tips" -> "阻止首页原生运营提示展示；不拦截系统权限对话框。";
+        case "home_redtip" -> "拦截专用频道红点更新入口。";
+        case "home_widget_guide" -> "按明确的搜索小组件引导请求类型拒绝展示。";
+        case "home_exit_guide" -> "阻止 AI 首页专用退出推广，保留正常返回。";
+        case "comment_survey" -> "按原生调查 Slice 和独立调查容器整块隐藏。";
+        case "comment_banner" -> "按原生资源横幅容器清理。";
+        case "comment_related" -> "隐藏原生推荐文章 Slice 根视图。";
+        case "comment_search_words" -> "隐藏推荐词 Slice，不影响普通输入及评论。";
+        case "comment_ai" -> "隐藏明确的 AI 评论分析 Slice；不拦截正常评论页。";
+        case "video_survey" -> "隐藏原生视频问卷容器。";
+        case "video_mall_insert" -> "在商城专用插入方法前阻止新增卡片。";
+        case "video_related" -> "隐藏普通视频相关推荐并清空长视频专用推荐列表。";
+        case "video_slide_guide" -> "清理原生滑动操作引导，不拦截手势本身。";
+        case "search_guess" -> "清理猜你想搜专用列表，不影响键入搜索联想。";
+        case "search_guide" -> "清空原生 GuideSearchAdapter 的推荐词。";
+        case "search_feed_hint" -> "隐藏原生搜索引导卡片根视图。";
+        case "mine_visitor_guide" -> "按专用访客引导请求类型拒绝展示，不影响普通访客入口。";
         case "ads_master" -> "统一启停广告清理，保留每项广告选择；不影响普通内容过滤及我的页面独立清理。";
         case "enabled" -> "总开关，关闭后不再主动修改宿主行为。";
         case "feed_ads" -> "识别官方信息流广告数据，保留无法识别的条目。";

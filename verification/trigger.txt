@@ -1,1 +1,1 @@
-0.22.5 — capture asynchronously initialized task roots and align stable ID regression test
+0.22.6 — expanded native cleanup and diagnostic coverage

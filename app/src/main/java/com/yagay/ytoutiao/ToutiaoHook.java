@@ -68,6 +68,7 @@ public final class ToutiaoHook extends XposedModule {
     private final java.util.concurrent.atomic.AtomicBoolean mediaStarted=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile Rules.Snapshot filterSnapshot;
     private record Route(String id,Before before,After after,FailureFuse fuse,Runnable failed){}
+    private static final Object[] BLOCK_VOID=new Object[0],BLOCK_FALSE=new Object[0];
     private final SharedHookDispatch<Method,Route,XposedInterface.Chain> dispatch=
         new SharedHookDispatch<>((method,call)->{
             var handle=hook(method).intercept(call::invoke);return handle::unhook;
@@ -80,6 +81,11 @@ public final class ToutiaoHook extends XposedModule {
             diagnostics.begin(route.id());long start=timed?System.nanoTime():0;
             try{
                 Object[] changed=route.before().run(c);
+                if(changed==BLOCK_VOID||changed==BLOCK_FALSE){
+                    route.fuse().success();
+                    diagnostics.finish(route.id(),timed?System.nanoTime()-start:0,false,timed);
+                    return changed==BLOCK_FALSE?Boolean.FALSE:null;
+                }
                 if(changed!=null){if(args!=null)conflict=true;else{args=changed;changedRoute=route;}}
                 if(route.after()==null)route.fuse().success();
                 diagnostics.finish(route.id(),timed?System.nanoTime()-start:0,false,timed);
@@ -133,7 +139,7 @@ public final class ToutiaoHook extends XposedModule {
         if(n==1 || (detailedDiagnostics&&(n<=20||n%100==0)))Log.i(TAG,key+" count="+n+" "+info);
     }
     private void startupLog(String stage,Throwable failure){
-        String message="0.22.5-dynamic-cleanup · "+stage;
+        String message="0.22.6-expanded-cleanup · "+stage;
         if(failure==null)Log.i(TAG,message);else Log.w(TAG,message,failure);
         try{if(failure==null)log(Log.INFO,TAG,message);else log(Log.ERROR,TAG,message,failure);}
         catch(RuntimeException|LinkageError ignored){}
@@ -181,6 +187,7 @@ public final class ToutiaoHook extends XposedModule {
         stage("playback",this::installPlayback);
         stage("player-tools",this::installPlayerTools);
         stage("native-playback",this::installNativePlaybackEnhancements);
+        stage("extra-cleanup",this::installExtraCleanup);
         runtimeInitialised=true;
         stage("semantic-routes",this::scheduleSemanticRoutes);
         startupLog("registration finished · "+engine.summary()+dispatch.summary(),null);
@@ -260,7 +267,7 @@ public final class ToutiaoHook extends XposedModule {
         if(store!=null)store.checkpoint();
         if(k==null||Set.of("enabled","search_ads","system_media","diagnostics").contains(k))scheduleSemanticRoutes();
         if(k==null||k.equals("enabled")||k.startsWith("mine_")||k.startsWith("settings_"))main.post(()->{mineShortcuts.refresh();mineChatroom.refresh();mineCarousel.refresh();pageCleanup.refresh();});
-        if(k==null||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
+        if(k==null||ExtraCleanupCatalog.KEYS.contains(k)||k.equals("enabled")||k.equals("ads_master")||k.equals("article_ads")||k.startsWith("mine_")||k.equals("article_related")||k.equals("video_related_ads")||k.equals("video_related_live")||k.equals("read_select")||k.equals("read_comment_select"))main.post(this::restoreOwnedViews);
         if("diagnostics".equals(k))startupLog(engine.summary()+dispatch.summary(),null);
         if(k==null||Set.of("enabled","ads_master","read_select","read_comment_select","search_web_ads","search_web_select","search_selectors").contains(k))main.post(()->{webTools.refreshOwned();commentSelection.restoreDisabled();});
     }
@@ -677,6 +684,70 @@ public final class ToutiaoHook extends XposedModule {
         if(loggedIds.size()<512&&loggedIds.add(group+":"+id))Log.i(TAG,"NAV_ID "+group+" "+id);
     }
     private String tag(Object o){if(o instanceof String s)return s;return adapter==null?"":adapter.str(o,"getTabTag");}
+    // All routes are exact APK-native contracts. The only early returns are explicitly scoped
+    // void presentation/insert methods or Boolean eligibility methods, never arbitrary host calls.
+    private void suppress(String key,String owner,String name,Class<?> result,String...params){
+        if(result!=void.class&&result!=boolean.class)throw new IllegalArgumentException("unsupported suppression result");
+        register(key+":suppress:"+owner+"#"+name+Arrays.toString(params),new Spec(owner,name,result,params),c->{
+            scanInventory.observed(key);if(!enabled(key))return null;
+            event(key+":hidden","native presentation/eligibility suppressed");
+            return result==boolean.class?BLOCK_FALSE:BLOCK_VOID;
+        },null);
+    }
+    private View extraRoot(Object owner,String field){
+        if(owner instanceof View v&&field.isEmpty())return v;
+        Object result=ReflectiveMembers.readField(owner,field);
+        return result instanceof View v?v:null;
+    }
+    private void extraView(String key,String owner,String method,String field,String...params){
+        register(key+":view:"+owner+"#"+method+Arrays.toString(params),new Spec(owner,method,void.class,params),
+            c->{nativeVisibility.beforeBind(extraRoot(c.getThisObject(),field));return null;},
+            (c,r)->{View v=extraRoot(c.getThisObject(),field);if(v!=null)nativeVisibility.bind(key,v);return r;});
+    }
+    private void extraList(String key,String owner,String method){
+        register(key+":list:"+owner+"#"+method,new Spec(owner,method,void.class,"java.util.List"),c->{
+            if(!(c.getArg(0) instanceof List<?> list)||list.isEmpty())return null;
+            scanInventory.observed(key);if(!enabled(key))return null;
+            Object[] args=c.getArgs().toArray();args[0]=new ArrayList<>();
+            event(key+":hidden","native dedicated list emptied");return args;
+        },null);
+    }
+    private void installExtraCleanup(){
+        suppress("home_promotion","com.ss.android.article.news.activity.components.dependimpl.TTMAPromotionComponent","tryShowPromotionView",void.class,"java.lang.String");
+        suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToEnqueuePopup",boolean.class,"boolean");
+        suppress("home_holiday","com.android.bytedance.homepage.activity.component.common.MAHolidayDialogComponent","tryToShowPopup",boolean.class,"com.android.bytedance.respaces.holiday.model.HolidayResourceConfig");
+        suppress("home_tips","com.android.bytedance.homepage.activity.component.common.MATipsComponent","showTips",void.class,"java.lang.String");
+        String red="com.ss.android.article.news.activity.components.TTMACategoryRedTipComponent";
+        suppress("home_redtip",red,"handleCategoryTip",void.class,"java.lang.String","java.lang.String","int");
+        suppress("home_redtip",red,"handleCategoryTip",void.class,"java.lang.String","java.lang.String","java.lang.String","int");
+        suppress("home_exit_guide","com.bytedance.gpt.home.presenter.AIHomePageExitGuide","tryShowMainExitDialogSuccess",boolean.class,"kotlin.jvm.functions.Function0");
+        // The inherited request gate has exact subtype allowlisting. No global Lynx/privacy/login block.
+        register("extra:popup-gate",new Spec("com.bytedance.subwindow.rqst.GlobalTTSubWindowRsqt","checkCanShow",boolean.class),null,(c,r)->{
+            Object target=c.getThisObject();String key=target==null?null:ExtraCleanupCatalog.popupRole(target.getClass());
+            if(key==null||!Boolean.TRUE.equals(r))return r;
+            scanInventory.observed(key);if(!enabled(key))return r;
+            event(key+":hidden","specific native popup request denied");return false;
+        });
+        String comment="com.bytedance.components.comment.";
+        extraView("comment_survey",comment+"slices.widget.AtmosphereSurveyView","bindData","","com.bytedance.components.comment.model.basemodel.AtmosphereSurveyInfo");
+        extraView("comment_survey",comment+"slices.resourcecard.CommentAtmosphereSurveySlice","bindData","sliceView");
+        extraView("comment_banner",comment+"slices.widget.CommentResourceBannerContainer","bindData","","com.bytedance.components.comment.model.basemodel.CommentResourceBanner","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function0");
+        extraView("comment_related",comment+"relatedarticle.slice.RelatedArticleBottomSlice","bindData","sliceView");
+        extraView("comment_search_words",comment+"relatedarticle.slice.RelatedArticlePresetWordSlice","bindData","sliceView");
+        extraView("comment_ai",comment+"slices.resourcecard.AICommentAnalysisSlice","bindData","sliceView");
+        extraView("video_survey","com.ss.android.ugc.detail.detail.questionnaire.view.MVQuestionnaireView","bind","","com.bytedance.tiktok.base.model.questionnaire.MVQuestionnaireDetail","androidx.lifecycle.ViewModelStore","androidx.lifecycle.LifecycleOwner","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function2","kotlin.jvm.functions.Function0","kotlin.jvm.functions.Function1");
+        suppress("video_mall_insert","com.ss.android.ugc.detail.refactor.ui.ab.component.thirdbusiness.InsertMallSignCardComponent","tryInsertCartryd",void.class,"com.ss.android.ugc.detail.detail.model.Media","com.bytedance.smallvideo.api.ITikTokFragment","java.lang.String");
+        extraView("video_related","com.tt.android.xigua.detail.view.RelatedView","bindData","",DynamicHookResolver.Contract.HOST_REF,"int");
+        extraList("video_related","com.ixigua.longvideo.feature.detail.block.longrelated.LongRelatedAdapter","setData");
+        String slide="com.ss.android.video.impl.common.guide.SlideGuideLayout";
+        extraView("video_slide_guide",slide,"showSlideGuide","","boolean");
+        extraView("video_slide_guide",slide,"showSlideGuide","","boolean","java.lang.String");
+        extraView("video_slide_guide","com.bytedance.ugc.story.guide.StorySlideGuideLayout","tryShowNewSlideHorizontalGuide","");
+        extraList("search_guess","com.android.bytedance.search.init.utils.SearchWordAdapter","initAdapterData");
+        extraList("search_guide","com.android.bytedance.search.multicontainer.ui.tab.guidesearch.GuideSearchAdapter","replaceData");
+        extraView("search_feed_hint","com.android.bytedance.search.stagger.vh.SearchHintViewHolder","bind","itemView","com.bytedance.android.ttdocker.cellref.CellRef","com.ss.android.article.base.feature.feed.docker.DockerContext");
+        watchMine("mine_ai",MineShortcutCleanup.PREFIX+"MineAiBotsView","updateData","java.util.List");
+    }
     private void installRelated(){
         String p="com.ss.android.detail.feature.detail2.widget.";
         mine("article_related",p+"RelatedNewsView","bindArticleInfo","int","java.lang.String","java.lang.String","java.lang.String","java.util.List","long","long");
