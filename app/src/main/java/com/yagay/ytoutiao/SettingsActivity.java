@@ -158,7 +158,7 @@ public final class SettingsActivity extends Activity {
         SettingsSchema.validate();
         renderItems(root,"root");
         for(var page:SettingsSchema.PAGES){
-            if(page.parent().isEmpty()){catalog.category(page.id(),page.title(),page.summary(),page.icon());catalog.categorySection(page.id(),page.section());}
+            if(page.parent().isEmpty()){com.yagay.xhongguo.ui.CommonCategories.register(catalog,page.id(),SettingsSchema.commonId(page.id()),page.summary());}
             else catalog.subcategory(page.parent(),page.id(),page.title(),page.summary(),page.icon());
         }
         LinearLayout appearanceGroup=catalog.pageDirectGroup("appearance");addAppearance(appearanceGroup);
@@ -191,6 +191,10 @@ public final class SettingsActivity extends Activity {
             for(var item:SettingsSchema.items(group.id()))if(SettingsSchema.CLEANUP.contains(item.key()))keys.add(item.key());
             if(keys.size()>=3)catalog.bulkActions(groups.get(group.id()),keys);
         }
+        var routes=new LinkedHashMap<String,List<String>>();
+        for(var group:SettingsSchema.GROUPS)for(var item:SettingsSchema.items(group.id()))routes.computeIfAbsent(group.page(),key->new ArrayList<>()).add(item.key());
+        var expectedRoutes=new LinkedHashSet<String>(Arrays.asList(Rules.FLAGS));expectedRoutes.addAll(Rules.TEXT_KEYS);expectedRoutes.remove("enabled");
+        com.yagay.xhongguo.ui.CommonCategories.validate(routes,expectedRoutes);
         SettingsSchema.dependencies().forEach(catalog::setDependencies);
         catalog.valueFormatter("default_speed",v->v.isBlank()?"未设置":v+"×");
         for(String key:List.of("keywords","authors","author_ids","search_selectors","home_popup_ids"))catalog.valueFormatter(key,v->Rules.lines(v).size()+" 条");
