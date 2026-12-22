@@ -76,7 +76,11 @@ public final class ToutiaoHook extends XposedModule {
     private static final Object[] BLOCK_VOID=new Object[0],BLOCK_FALSE=new Object[0];
     private final SharedHookDispatch<Method,Route,XposedInterface.Chain> dispatch=
         new SharedHookDispatch<>((method,call)->{
-            var handle=hook(method).intercept(call::invoke);return handle::unhook;
+            var lease=com.yagay.common.sdk.plugin.YProcessHookLease.acquire(method,"ytoutiao");
+            try {
+                var handle=hook(method).intercept(call::invoke);
+                return ()->{handle.unhook();lease.close();};
+            } catch(RuntimeException | LinkageError failure){lease.close();throw failure;}
         },this::dispatchRoutes);
     private Object dispatchRoutes(List<Route> routes,XposedInterface.Chain c)throws Throwable{
         Object[] args=null;boolean conflict=false;Route changedRoute=null;

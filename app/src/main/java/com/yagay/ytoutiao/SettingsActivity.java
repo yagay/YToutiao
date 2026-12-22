@@ -12,6 +12,10 @@ import com.yagay.xhongguo.ui.CommonSettingsRow;
 import com.yagay.hook.CommonFeatureReport;
 
 public final class SettingsActivity extends Activity {
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.yagay.common.sdk.plugin.YPluginRuntime.wrap(base));
+    }
+
     private LinearLayout root;
     private com.yagay.xhongguo.ui.UiTheme theme;
     private SharedPreferences prefs;
